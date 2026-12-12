@@ -242,8 +242,16 @@ end
 -- 패드 모드 전용: GamepadBagBar 잠금/해제 (/가방잠금)
 -- =========================================================================
 function ns.IsGamepadActive()
+    if Settings and Settings.GetSetting then
+        local opt = Settings.GetSetting("GAMEPAD_INTERFACE_TOGGLE")
+        if opt then
+            local val = opt:GetValue()
+            return (val == true or val == 1)
+        end
+    end
     return GetCVarBool and GetCVarBool("GamePadEnable")
 end
+
 
 local isBagBarLocked = true
 
@@ -253,7 +261,7 @@ local function SetBagBarHiddenKeepLayout(bar, locked)
     if locked then
         bar:Hide()
     else
-        ber:Show()
+        bar:Show()
     end
 end
 
