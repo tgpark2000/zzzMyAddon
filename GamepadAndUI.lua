@@ -552,6 +552,7 @@ local function RestoreSwappedTaxiButtons()
         bTarget:ClearAllPoints()
         bTarget:SetPoint(unpack(swappedData.pTarget))
         bTarget:SetID(swappedData.idTarget)
+        bTarget._isDummyCurrent = nil
         if swappedData.tTarget then bTarget:SetNormalTexture(swappedData.tTarget) end
         if swappedData.enTarget then bTarget:Enable() else bTarget:Disable() end
     end
@@ -565,7 +566,7 @@ local function RestoreSwappedTaxiButtons()
     swappedData = nil
 end
 
-local function SwapTopAndCurrentTaxiNode()
+local function SwapFirstAndCurrentTaxiNode()
     if not (ns.IsGamepadActive and ns.IsGamepadActive()) or InCombatLockdown() then return end
     if not (TaxiFrame and TaxiFrame:IsShown()) then return end
     if swappedData then return end
@@ -573,79 +574,87 @@ local function SwapTopAndCurrentTaxiNode()
     local numNodes = NumTaxiNodes and NumTaxiNodes() or 0
     if numNodes == 0 then return end
 
-    local bTop = nil
-    local maxTop = -1
+    local bFirst = nil
     local bCur = nil
     local curIndex = nil
 
-    -- 현재 지도에 표시된 버튼 중 Y좌표(GetTop)가 가장 높은 최상단 활성 버튼과 현재 위치(CURRENT) 버튼을 탐색
+    -- 1번 인덱스부터 순회하여 패드 커서가 가장 먼저 잡는 '첫 번째 활성 버튼(bFirst)'과 '현재 위치(bCur)' 탐색
     for i = 1, numNodes do
         local btn = _G["TaxiButton" .. i]
         if btn and btn:IsShown() then
+            -- 현재 위치 클릭 방지용 후킹 (최초 1회)
+            if not btn._dummyHooked then
+                btn._dummyHooked = true
+                local origOnClick = btn:GetScript("OnClick")
+                btn:SetScript("OnClick", function(self, ...)
+                    if self._isDummyCurrent then return end
+                    if origOnClick then origOnClick(self, ...) end
+                end)
+            end
+
             local nodeType = TaxiNodeGetType(i)
             if nodeType == "CURRENT" then
                 bCur = btn
                 curIndex = i
             end
-            if btn:IsEnabled() then
-                local top = btn:GetTop() or 0
-                if top > maxTop then
-                    maxTop = top
-                    bTop = btn
-                end
+
+            if not bFirst and btn:IsEnabled() then
+                bFirst = btn
             end
         end
     end
 
-    -- 패드 커서가 기본으로 잡는 최상단 버튼(bTop)과 현재 위치(bCur)를 스왑
-    if bTop and bCur and bTop ~= bCur then
-        local pTarget = { bTop:GetPoint(1) }
+    -- 첫 번째 활성 버튼(bFirst, 예: 스톰윈드)과 현재 위치 버튼(bCur, 예: 사우스쇼어)을 스왑
+    if bFirst and bCur and bFirst ~= bCur then
+        local pTarget = { bFirst:GetPoint(1) }
         local pCur = { bCur:GetPoint(1) }
 
         if pTarget[1] and pCur[1] then
-            local texTarget = bTop:GetNormalTexture() and bTop:GetNormalTexture():GetTexture()
+            local texTarget = bFirst:GetNormalTexture() and bFirst:GetNormalTexture():GetTexture()
             local texCur = bCur:GetNormalTexture() and bCur:GetNormalTexture():GetTexture()
 
             swappedData = {
-                bTarget = bTop,
+                bTarget = bFirst,
                 bCur = bCur,
                 pTarget = pTarget,
                 pCur = pCur,
-                idTarget = bTop:GetID(),
+                idTarget = bFirst:GetID(),
                 idCur = bCur:GetID(),
                 tTarget = texTarget,
                 tCur = texCur,
-                enTarget = bTop:IsEnabled(),
+                enTarget = bFirst:IsEnabled(),
                 enCur = bCur:IsEnabled(),
             }
 
             -- 1) 위치 및 ID 스왑
-            bTop:ClearAllPoints()
-            bTop:SetPoint(unpack(pCur))
-            bTop:SetID(swappedData.idCur)
+            bFirst:ClearAllPoints()
+            bFirst:SetPoint(unpack(pCur))
+            bFirst:SetID(swappedData.idCur)
 
             bCur:ClearAllPoints()
             bCur:SetPoint(unpack(pTarget))
             bCur:SetID(swappedData.idTarget)
 
             -- 2) 아이콘 텍스처 스왑
-            bTop:SetNormalTexture(texCur or "Interface\\TaxiFrame\\UI-Taxi-Icon-Green")
+            bFirst:SetNormalTexture(texCur or "Interface\\TaxiFrame\\UI-Taxi-Icon-Green")
             bCur:SetNormalTexture(texTarget or "Interface\\TaxiFrame\\UI-Taxi-Icon-White")
 
             -- 3) 경로선 및 기존 툴팁 정리
             ClearTaxiRouteLines()
             if GameTooltip then GameTooltip:Hide() end
 
-            -- 4) 현재 위치 툴팁 표시 후 클릭 방지(Disable)
+            -- 4) 패드 포커스가 다른 곳으로 튀지 않도록 bFirst는 활성 상태 유지(클릭만 차단)
+            bFirst._isDummyCurrent = true
+            bFirst:Enable()
+            if swappedData.enTarget then bCur:Enable() else bCur:Disable() end
+
+            -- 5) 현재 위치 툴팁 표시
             if TaxiNodeName and curIndex and GameTooltip then
-                GameTooltip:SetOwner(bTop, "ANCHOR_RIGHT")
+                GameTooltip:SetOwner(bFirst, "ANCHOR_RIGHT")
                 GameTooltip:AddLine(TaxiNodeName(curIndex), "", 1.0, 1.0, 1.0)
                 GameTooltip:AddLine(TAXINODETYPE_CURRENT or "(현재 위치)", 0.2, 1.0, 0.2)
                 GameTooltip:Show()
             end
-
-            if swappedData.enCur then bTop:Enable() else bTop:Disable() end
-            if swappedData.enTarget then bCur:Enable() else bCur:Disable() end
         end
     end
 end
@@ -654,6 +663,7 @@ if TaxiFrame then
     TaxiFrame:HookScript("OnShow", function()
         swappedData = nil
 
+        -- X버튼을 0.25초 숨겨서 패드 커서가 지도 내부 첫 번째 활성 버튼(bFirst)으로 내려오게 유도
         local xBtn = TaxiFrame.CloseButton or TaxiCloseButton
         if xBtn and xBtn:IsShown() then
             xBtn:Hide()
@@ -662,10 +672,11 @@ if TaxiFrame then
             end)
         end
 
-        C_Timer.After(0.03, SwapTopAndCurrentTaxiNode)
+        C_Timer.After(0.03, SwapFirstAndCurrentTaxiNode)
     end)
 
     TaxiFrame:HookScript("OnHide", function()
         RestoreSwappedTaxiButtons()
     end)
 end
+
