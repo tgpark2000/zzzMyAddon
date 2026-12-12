@@ -1,0 +1,265 @@
+local addonName, ns = ...
+
+-- =========================================================================
+-- 채팅 키워드 감지 (제외 키워드 + 도배 방지 가변 쿨타임 + 인던 비활성화)
+-- =========================================================================
+local chatAlertFrame = CreateFrame("Frame")
+chatAlertFrame:RegisterEvent("ADDON_LOADED")
+chatAlertFrame:RegisterEvent("CHAT_MSG_CHANNEL") -- 공개 / 거래 / 파티찾기(사설채널)
+chatAlertFrame:RegisterEvent("CHAT_MSG_SAY")     -- 일반 대화
+chatAlertFrame:RegisterEvent("CHAT_MSG_YELL")    -- 외치기
+chatAlertFrame:RegisterEvent("CHAT_MSG_GUILD")   -- 길드 대화
+chatAlertFrame:RegisterEvent("CHAT_MSG_PARTY")   -- 파티 대화
+
+local recentAlertHistory = {}
+local DEFAULT_COOLDOWN = 60
+local CLEANUP_INTERVAL = 120 -- 히스토리 정리 주기 (120초마다 1회)
+local lastCleanupTime = 0
+
+chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _, _, arg8, arg9)
+        if event == "ADDON_LOADED" and arg1 == addonName then
+        zzzMyAddonCharDB = zzzMyAddonCharDB or {}
+
+        -- 기존 전역 데이터가 있으면 첫 1회 자동 이관 후 캐릭터별 DB로 연결
+        if type(zzzMyAddonCharDB.ChatKeywords) ~= "table" then
+            zzzMyAddonCharDB.ChatKeywords = (type(zzzMyAddon_ChatKeywords) == "table") and CopyTable(zzzMyAddon_ChatKeywords) or {}
+        end
+        if type(zzzMyAddonCharDB.IgnoreKeywords) ~= "table" then
+            zzzMyAddonCharDB.IgnoreKeywords = (type(zzzMyAddon_IgnoreKeywords) == "table") and CopyTable(zzzMyAddon_IgnoreKeywords) or {}
+        end
+        if type(zzzMyAddonCharDB.ChatCooldown) ~= "number" then
+            zzzMyAddonCharDB.ChatCooldown = (type(zzzMyAddon_ChatCooldown) == "number") and zzzMyAddon_ChatCooldown or DEFAULT_COOLDOWN
+        end
+
+        -- 파일 하단의 기존 코드가 그대로 작동하도록 참조 연결
+        zzzMyAddon_ChatKeywords = zzzMyAddonCharDB.ChatKeywords
+        zzzMyAddon_IgnoreKeywords = zzzMyAddonCharDB.IgnoreKeywords
+        zzzMyAddon_ChatCooldown = zzzMyAddonCharDB.ChatCooldown
+        return
+    end
+
+
+    -- 인스턴스 던전("party") 또는 공격대("raid") 내부일 때는 알람 기능 자동 비활성화
+    local inInstance, instanceType = IsInInstance()
+    if inInstance and (instanceType == "party" or instanceType == "raid") then
+        return
+    end
+
+    local msg, sender = arg1, arg2
+    if not msg or type(zzzMyAddon_ChatKeywords) ~= "table" then return end
+
+    -- 본인이 보낸 채팅 무시
+    local myName = UnitName("player")
+    if sender and myName and sender:find("^" .. myName) then return end
+
+    -- 1. 등록된 키워드와 대조 (영문 대소문자 무시)
+    local lowerMsg = msg:lower()
+    local matchedKeyword = nil
+    for _, keyword in ipairs(zzzMyAddon_ChatKeywords) do
+        if lowerMsg:find(keyword:lower(), 1, true) then
+            matchedKeyword = keyword
+            break
+        end
+    end
+
+    if not matchedKeyword then return end
+
+    -- 2. 제외 키워드가 포함되어 있는지 검사 (하나라도 있으면 무시)
+    if type(zzzMyAddon_IgnoreKeywords) == "table" then
+        for _, ignoreWord in ipairs(zzzMyAddon_IgnoreKeywords) do
+            if lowerMsg:find(ignoreWord:lower(), 1, true) then
+                return
+            end
+        end
+    end
+
+    -- 3. 도배 방지 체크
+    local cooldown = type(zzzMyAddon_ChatCooldown) == "number" and zzzMyAddon_ChatCooldown or DEFAULT_COOLDOWN
+    local shortSender = sender and Ambiguate(sender, "short") or "알수없음"
+    local normalizedMsg = strtrim(msg)
+    local historyKey = shortSender .. "::" .. normalizedMsg
+    local now = GetTime()
+
+    local lastSeenTime = recentAlertHistory[historyKey]
+    if cooldown > 0 and lastSeenTime and (now - lastSeenTime) < cooldown then
+        recentAlertHistory[historyKey] = now
+        return
+    end
+
+    recentAlertHistory[historyKey] = now
+
+    -- 주기적 청소
+    if (now - lastCleanupTime) >= CLEANUP_INTERVAL then
+        lastCleanupTime = now
+        local expireThreshold = cooldown + 300
+        for k, timestamp in pairs(recentAlertHistory) do
+            if (now - timestamp) > expireThreshold then
+                recentAlertHistory[k] = nil
+            end
+        end
+    end
+
+    -- 4. 채널 출처 태그 생성
+    local channelTag = ""
+    if event == "CHAT_MSG_CHANNEL" and arg9 and arg9 ~= "" then
+        channelTag = "[" .. arg9 .. "] "
+    elseif event == "CHAT_MSG_GUILD" then
+        channelTag = "[길드] "
+    elseif event == "CHAT_MSG_YELL" then
+        channelTag = "[외치기] "
+    end
+
+    -- 5. 알림 실행
+    PlaySound(8959, "Master")
+
+    local warningText = "|cff00ff00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. shortSender .. "] " .. msg
+    local warningColor = ChatTypeInfo["RAID_WARNING"] or { r = 1.0, g = 0.28, b = 0.04 }
+    
+    -- 전투 중 중앙 경고창 호출 시 간헐적 UI 오염 방지
+    if not InCombatLockdown() and RaidWarningFrame then
+        RaidNotice_AddMessage(RaidWarningFrame, warningText, warningColor)
+    end
+
+    print("|cffffcc00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. shortSender .. "]: " .. msg)
+end)
+
+-- =========================================================================
+-- 슬래시 명령어 (/키워드 또는 /kw)
+-- =========================================================================
+SLASH_ZZZKEYWORD1 = "/키워드"
+SLASH_ZZZKEYWORD2 = "/kw"
+
+SlashCmdList["ZZZKEYWORD"] = function(input)
+    if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+    -- 전투 중 명령어 실행 차단 (패드 입력 먹통 및 보안 오류 방지)
+    if InCombatLockdown() then
+        ns.Print("|cffff5555전투 중에는 키워드 설정 명령어를 사용할 수 없습니다.|r")
+        return
+    end
+
+    if type(zzzMyAddon_ChatKeywords) ~= "table" then zzzMyAddon_ChatKeywords = {} end
+    if type(zzzMyAddon_IgnoreKeywords) ~= "table" then zzzMyAddon_IgnoreKeywords = {} end
+    if type(zzzMyAddon_ChatCooldown) ~= "number" then zzzMyAddon_ChatCooldown = DEFAULT_COOLDOWN end
+
+    input = strtrim(input or "")
+    local cmd, arg = input:match("^(%S+)%s*(.-)$")
+    cmd = cmd and cmd:lower() or ""
+
+    if cmd == "추가" or cmd == "등록" or cmd == "add" then
+        if arg == "" then
+            print("|cffff5555[zzzMyAddon]|r 추가할 키워드를 입력해 주세요. (예: /키워드 추가 폐광)")
+            return
+        end
+        for _, v in ipairs(zzzMyAddon_ChatKeywords) do
+            if v:lower() == arg:lower() then
+                print("|cffffcc00[zzzMyAddon]|r 이미 등록된 키워드입니다: |cff00ff00" .. v .. "|r")
+                return
+            end
+        end
+        table.insert(zzzMyAddon_ChatKeywords, arg)
+        ns.Print("키워드 등록 완료: |cffffcc00" .. arg .. "|r")
+
+    elseif cmd == "삭제" or cmd == "제거" or cmd == "del" or cmd == "remove" then
+        if arg == "" then
+            print("|cffff5555[zzzMyAddon]|r 삭제할 키워드 또는 번호를 입력해 주세요. (예: /키워드 삭제 폐광)")
+            return
+        end
+        local indexToRemove = tonumber(arg)
+        if indexToRemove and zzzMyAddon_ChatKeywords[indexToRemove] then
+            local removed = table.remove(zzzMyAddon_ChatKeywords, indexToRemove)
+            print("|cffff8800[zzzMyAddon]|r 키워드 삭제 완료: |cffffcc00" .. removed .. "|r")
+            return
+        end
+        for i, v in ipairs(zzzMyAddon_ChatKeywords) do
+            if v:lower() == arg:lower() then
+                table.remove(zzzMyAddon_ChatKeywords, i)
+                print("|cffff8800[zzzMyAddon]|r 키워드 삭제 완료: |cffffcc00" .. v .. "|r")
+                return
+            end
+        end
+        print("|cffff5555[zzzMyAddon]|r 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
+
+    elseif cmd == "제외" or cmd == "제외추가" or cmd == "무시" or cmd == "ignore" then
+        if arg == "" then
+            print("|cffff5555[zzzMyAddon]|r 제외할 키워드를 입력해 주세요. (예: /키워드 제외 버스)")
+            return
+        end
+        for _, v in ipairs(zzzMyAddon_IgnoreKeywords) do
+            if v:lower() == arg:lower() then
+                print("|cffffcc00[zzzMyAddon]|r 이미 등록된 제외 키워드입니다: |cffff5555" .. v .. "|r")
+                return
+            end
+        end
+        table.insert(zzzMyAddon_IgnoreKeywords, arg)
+        ns.Print("제외 키워드 등록 완료: |cffff5555" .. arg .. "|r")
+
+    elseif cmd == "제외삭제" or cmd == "제외제거" or cmd == "무시삭제" or cmd == "unignore" then
+        if arg == "" then
+            print("|cffff5555[zzzMyAddon]|r 삭제할 제외 키워드 또는 번호를 입력해 주세요. (예: /키워드 제외삭제 버스)")
+            return
+        end
+        local indexToRemove = tonumber(arg)
+        if indexToRemove and zzzMyAddon_IgnoreKeywords[indexToRemove] then
+            local removed = table.remove(zzzMyAddon_IgnoreKeywords, indexToRemove)
+            print("|cffff8800[zzzMyAddon]|r 제외 키워드 삭제 완료: |cffff5555" .. removed .. "|r")
+            return
+        end
+        for i, v in ipairs(zzzMyAddon_IgnoreKeywords) do
+            if v:lower() == arg:lower() then
+                table.remove(zzzMyAddon_IgnoreKeywords, i)
+                print("|cffff8800[zzzMyAddon]|r 제외 키워드 삭제 완료: |cffff5555" .. v .. "|r")
+                return
+            end
+        end
+        print("|cffff5555[zzzMyAddon]|r 제외 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
+
+    elseif cmd == "시간" or cmd == "쿨타임" or cmd == "time" or cmd == "cd" then
+        local sec = tonumber(arg)
+        if not sec or sec < 0 then
+            print("|cffffcc00[zzzMyAddon]|r 현재 도배 무시 시간은 |cff00ff00" .. zzzMyAddon_ChatCooldown .. "초|r 입니다.")
+            print("  변경 방법: /키워드 시간 [초] (예: /키워드 시간 180, 0 입력 시 중복 무시 끔)")
+            return
+        end
+        zzzMyAddon_ChatCooldown = math.floor(sec)
+        if zzzMyAddon_ChatCooldown == 0 then
+            print("|cffff8800[zzzMyAddon]|r 중복 메시지 무시 기능이 |cffff5555해제(0초)|r 되었습니다.")
+        else
+            ns.Print("중복 메시지 무시 시간이 |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r로 변경되었습니다.")
+        end
+
+    elseif cmd == "초기화" or cmd == "전체삭제" or cmd == "모두삭제" or cmd == "clear" then
+        wipe(zzzMyAddon_ChatKeywords)
+        wipe(zzzMyAddon_IgnoreKeywords)
+        print("|cffff8800[zzzMyAddon]|r 모든 감시 및 제외 키워드가 초기화되었습니다.")
+
+    elseif cmd == "목록" or cmd == "list" or cmd == "" then
+        ns.Print("키워드 설정 (도배 무시 시간: |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r)")
+        print(" |cff00ff00[감시 키워드]|r")
+        if #zzzMyAddon_ChatKeywords == 0 then
+            print("   등록된 키워드가 없습니다. (/키워드 추가 단어)")
+        else
+            for i, v in ipairs(zzzMyAddon_ChatKeywords) do
+                print("   " .. i .. ". |cffffcc00" .. v .. "|r")
+            end
+        end
+
+        print(" |cffff5555[제외 키워드]|r")
+        if #zzzMyAddon_IgnoreKeywords == 0 then
+            print("   등록된 제외 키워드가 없습니다. (/키워드 제외 단어)")
+        else
+            for i, v in ipairs(zzzMyAddon_IgnoreKeywords) do
+                print("   " .. i .. ". |cffff5555" .. v .. "|r")
+            end
+        end
+
+    else
+        ns.Print("키워드 알람 사용법")
+        print("  /키워드 추가 [단어] - 감시할 키워드 등록")
+        print("  /키워드 삭제 [단어/번호] - 감시 키워드 제거")
+        print("  /키워드 제외 [단어] - 무시할 제외 키워드 등록 (예: 버스, 판매)")
+        print("  /키워드 제외삭제 [단어/번호] - 제외 키워드 제거")
+        print("  /키워드 시간 [초] - 중복 메시지 무시 시간 설정 (기본 60초)")
+        print("  /키워드 목록 - 등록된 감시/제외 키워드 및 설정 확인")
+        print("  /키워드 초기화 - 모든 감시/제외 키워드 삭제")
+    end
+end

@@ -1,0 +1,310 @@
+local addonName, ns = ...
+
+-- 공통 메시지 출력 함수
+function ns.Print(msg)
+    print("|cff00ff00[zzzMyAddon]|r " .. tostring(msg))
+end
+
+-- [추가] 전투 중 슬래시 명령어 실행 차단 (패드 모드 포커스 꼬임 및 Taint 방지)
+function ns.IsCombatBlocked()
+    if InCombatLockdown() then
+        ns.Print("|cffff5555전투 중에는 명령어를 사용할 수 없습니다.|r")
+        return true
+    end
+    return false
+end
+
+-- 애드온 차단/비활성화 경고 발생 시 채팅창에 실제 범인 애드온과 원인 추적 출력 (동일 오류 60초 쿨타임 적용)
+local taintThrottle = {}
+local TAINT_COOLDOWN = 60 -- 동일 오류 재출력 대기 시간(초)
+
+local taintEvt = CreateFrame("Frame")
+taintEvt:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+taintEvt:RegisterEvent("ADDON_ACTION_BLOCKED")
+taintEvt:SetScript("OnEvent", function(_, ev, addon, func)
+    print(string.format("|cffff3333[오류]|r %s: %s (%s)", ev, tostring(addon), tostring(func)))
+end)
+
+
+-- =========================================================================
+-- 가방 정리 (/sortbags, /가방정리)
+-- 조건: 비전투 + 가방 내용물 변화 있음 + 일반 가방 빈 칸 비율 설정값(%) 이하
+-- =========================================================================
+local DEFAULT_BAG_SORT_THRESHOLD = 10 -- 기본 자동 정리 기준 빈 칸 비율 (10%)
+local isAutoSorting = false
+local needsBagSort = true -- 접속 후 첫 오픈 시 조건 확인을 위해 true로 시작
+
+-- 저장된 비율 불러오기 (없으면 기본값 10 반환)
+local function GetSortThreshold()
+    if type(zzzMyAddonDB) == "table" and type(zzzMyAddonDB.bagSortThreshold) == "number" then
+        return zzzMyAddonDB.bagSortThreshold
+    end
+    return DEFAULT_BAG_SORT_THRESHOLD
+end
+
+-- 가방 내용물 변화 감지 (정렬 직후에는 false를 유지하다가 루팅/이동/사용 시에만 true로 전환)
+local bagWatchFrame = CreateFrame("Frame")
+bagWatchFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+bagWatchFrame:SetScript("OnEvent", function()
+    if not isAutoSorting then
+        needsBagSort = true
+    end
+end)
+
+-- 재료 가방 및 특수 가방(약초/영혼/화살 등)을 제외한 순수 일반 가방의 (빈 칸 비율%, 빈 칸 수, 전체 칸 수) 반환
+local function GetNormalBagStats()
+    local totalSlots = 0
+    local freeSlots = 0
+    local maxNormalBag = NUM_BAG_SLOTS or 4 -- 0(기본 배낭) ~ 4번 가방까지 (5번 전용 재료가방 제외)
+
+    for bagID = 0, maxNormalBag do
+        local numSlots = C_Container.GetContainerNumSlots(bagID)
+        if numSlots and numSlots > 0 then
+            local numFree, bagFamily = C_Container.GetContainerNumFreeSlots(bagID)
+            -- bagFamily == 0 인 순수 일반 가방만 합산
+            if bagFamily == 0 then
+                totalSlots = totalSlots + numSlots
+                freeSlots = freeSlots + (numFree or 0)
+            end
+        end
+    end
+
+    if totalSlots == 0 then
+        return 100, 0, 0
+    end
+    return (freeSlots / totalSlots) * 100, freeSlots, totalSlots
+end
+
+-- 설정 비율(%)에 해당하는 기준 칸 수 계산 (소수점 버림)
+local function GetThresholdSlots(thresholdPercent, totalSlots)
+    return math.floor((totalSlots * thresholdPercent) / 100)
+end
+
+local function DoSortBags()
+    if InCombatLockdown() or isAutoSorting then return false end
+
+    isAutoSorting = true
+    needsBagSort = false -- 정렬 실행 시 변화 감지 플래그 초기화
+
+    if C_Container and C_Container.SortBags then
+        C_Container.SortBags()
+    elseif SortBags then
+        SortBags()
+    else
+        print("|cffff0000[zzzMyAddon]|r 가방 정리 함수를 찾을 수 없습니다.")
+        isAutoSorting = false
+        return false
+    end
+
+    -- 정렬 패킷 및 BAG_UPDATE_DELAYED 이벤트가 지나갈 때까지 0.6초간 보호
+    C_Timer.After(0.6, function()
+        isAutoSorting = false
+    end)
+    return true
+end
+
+-- /가방정리 또는 /sortbags 명령어 처리
+SLASH_MYSORTBAGS1 = "/sortbags"
+SLASH_MYSORTBAGS2 = "/가방정리"
+SlashCmdList["MYSORTBAGS"] = function(input)
+    zzzMyAddonDB = zzzMyAddonDB or {}
+    input = strtrim(input or "")
+    local lowerInput = input:lower()
+
+    local curRatio, curFree, totalSlots = GetNormalBagStats()
+
+    -- 1. 인자 없이 /가방정리 만 입력 시: 즉시 수동 가방 정리 실행 + 완료 및 커맨드 안내 출력
+    if input == "" then
+        if InCombatLockdown() then
+            print("|cffff5555[zzzMyAddon]|r 전투 중에는 가방을 정리할 수 없습니다.")
+            return
+        end
+
+        if DoSortBags() then
+            local threshold = GetSortThreshold()
+            local statusText
+            if threshold < 0 then
+                statusText = "|cffff5555꺼짐|r"
+            else
+                local targetSlots = GetThresholdSlots(threshold, totalSlots)
+                statusText = string.format("|cffffcc00%d%%, %d칸 이하|r", threshold, targetSlots)
+            end
+            ns.Print("가방을 정리했습니다. (현재 자동 정리 기준: " .. statusText .. ")")
+            print("  |cffaaaaaa옵션: /가방정리 [0~100] (기준 비율%) | /가방정리 켜기 | /가방정리 끄기 | /가방정리 상태|r")
+        end
+        return
+    end
+
+    -- 2. 상태 확인 (/가방정리 상태 또는 /가방정리 확인)
+    if lowerInput == "상태" or lowerInput == "확인" or lowerInput == "info" or lowerInput == "status" then
+        local threshold = GetSortThreshold()
+        if threshold < 0 then
+            ns.Print(string.format("자동 가방 정리: |cffff5555꺼짐|r (현재 빈 칸: %d/%d칸, %.1f%%)", curFree, totalSlots, curRatio))
+        else
+            local targetSlots = GetThresholdSlots(threshold, totalSlots)
+            ns.Print(string.format("자동 가방 정리 기준: 빈 칸 |cffffcc00%d%%, %d칸 이하|r (현재 빈 칸: %d/%d칸, %.1f%%)", threshold, targetSlots, curFree, totalSlots, curRatio))
+        end
+        return
+    end
+
+    -- 3. 자동 정리 끄기 (/가방정리 끄기 또는 /가방정리 off)
+    if lowerInput == "끄기" or lowerInput == "off" then
+        local current = GetSortThreshold()
+        if current >= 0 then
+            zzzMyAddonDB.lastBagSortThreshold = current
+        end
+        zzzMyAddonDB.bagSortThreshold = -1
+        ns.Print("가방 열 때 자동 정리가 |cffff5555비활성화|r되었습니다. (수동 /가방정리 는 계속 가능)")
+        return
+    end
+
+    -- 4. 자동 정리 켜기 (/가방정리 켜기 또는 /가방정리 on)
+    if lowerInput == "켜기" or lowerInput == "on" then
+        local restore = (type(zzzMyAddonDB.lastBagSortThreshold) == "number" and zzzMyAddonDB.lastBagSortThreshold >= 0)
+            and zzzMyAddonDB.lastBagSortThreshold
+            or DEFAULT_BAG_SORT_THRESHOLD
+        zzzMyAddonDB.bagSortThreshold = restore
+        needsBagSort = true
+        local targetSlots = GetThresholdSlots(restore, totalSlots)
+        ns.Print(string.format("가방 열 때 자동 정리가 |cff00ff00활성화|r되었습니다. (기준: 빈 칸 |cffffcc00%d%%, %d칸 이하|r)", restore, targetSlots))
+        return
+    end
+
+    -- 5. 숫자 입력 시 비율 변경 (/가방정리 20 -> 빈 칸 20% 이하일 때 자동 정리)
+    local cleanInput = input:gsub("%%", ""):match("^%s*(.-)%s*$")
+    local num = tonumber(cleanInput)
+    if num and num >= 0 and num <= 100 then
+        local val = math.floor(num)
+        zzzMyAddonDB.bagSortThreshold = val
+        zzzMyAddonDB.lastBagSortThreshold = val
+        needsBagSort = true
+        local targetSlots = GetThresholdSlots(val, totalSlots)
+        ns.Print(string.format("자동 가방 정리 기준이 빈 칸 |cffffcc00%d%%, %d칸 이하|r로 설정되었습니다.", val, targetSlots))
+        return
+    end
+
+    -- 6. 잘못된 입력 시 사용법 안내
+    ns.Print("가방 정리 사용법")
+    print("  /가방정리 - 즉시 수동 가방 정리")
+    print("  /가방정리 [0~100] - 빈 칸 비율(%) 이하일 때 자동 정리 (예: /가방정리 15)")
+    print("  /가방정리 켜기 / 끄기 - 열 때 자동 정리 기능 켜기 또는 끄기")
+    print("  /가방정리 상태 - 현재 설정 비율 및 남은 빈 칸 수 확인")
+end
+
+-- 비전투 중 가방을 열 때 자동 정리 트리거
+local function TriggerAutoSortOnOpen()
+    local threshold = GetSortThreshold()
+    if threshold < 0 or not needsBagSort or InCombatLockdown() then return end
+
+    -- 상인, 우편함, 경매장, 은행, 거래창 등이 열려있을 때는 오클릭 방지를 위해 생략
+    if (MerchantFrame and MerchantFrame:IsShown())
+        or (MailFrame and MailFrame:IsShown())
+        or (AuctionFrame and AuctionFrame:IsShown())
+        or (BankFrame and BankFrame:IsShown())
+        or (TradeFrame and TradeFrame:IsShown()) then
+        return
+    end
+
+    -- 일반 가방 빈 칸 비율이 설정된 기준(%) 이하일 때만 진행
+    local curRatio = GetNormalBagStats()
+    if curRatio > threshold then
+        return
+    end
+
+    C_Timer.After(0.15, function()
+        if needsBagSort and not InCombatLockdown() and (
+            (ContainerFrame1 and ContainerFrame1:IsShown()) or
+            (ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsShown())
+        ) then
+            local latestRatio = GetNormalBagStats()
+            if latestRatio <= GetSortThreshold() then
+                DoSortBags()
+            end
+        end
+    end)
+end
+
+if ToggleAllBags then
+    hooksecurefunc("ToggleAllBags", TriggerAutoSortOnOpen)
+end
+if OpenAllBags then
+    hooksecurefunc("OpenAllBags", TriggerAutoSortOnOpen)
+end
+if ToggleBag then
+    hooksecurefunc("ToggleBag", function(bagID)
+        if bagID and bagID >= 0 and bagID <= 4 then
+            TriggerAutoSortOnOpen()
+        end
+    end)
+end
+
+-- =========================================================================
+-- 패드 모드 전용: GamepadBagBar 잠금/해제 (/가방잠금)
+-- =========================================================================
+function ns.IsGamepadActive()
+    return GetCVarBool and GetCVarBool("GamePadEnable")
+end
+
+local isBagBarLocked = true
+
+local function SetBagBarHiddenKeepLayout(bar, locked)
+    if not bar or InCombatLockdown() then return end
+    bar:Show()
+    if locked then
+        bar:Hide()
+    else
+        ber:Show()
+    end
+end
+
+
+local function ApplyGamepadBagBarState()
+    if not (GamepadBagBar and ns.IsGamepadActive()) then return end
+    SetBagBarHiddenKeepLayout(GamepadBagBar, isBagBarLocked)
+end
+
+local function InitGamepadBagBarBlocker()
+    if not ns.IsGamepadActive() then return end
+    if GamepadBagBar and not GamepadBagBar.zzzHooked then
+        GamepadBagBar.zzzHooked = true
+        GamepadBagBar:HookScript("OnShow", function(self)
+            if isBagBarLocked and ns.IsGamepadActive() then
+                SetBagBarHiddenKeepLayout(self, true)
+            end
+        end)
+        ApplyGamepadBagBarState()
+    end
+end
+
+C_Timer.After(0.5, InitGamepadBagBarBlocker)
+if ContainerFrame_GenerateFrame then
+    hooksecurefunc("ContainerFrame_GenerateFrame", InitGamepadBagBarBlocker)
+end
+
+
+
+SLASH_ZZZBAGLOCK1 = "/가방잠금"
+SlashCmdList["ZZZBAGLOCK"] = function()
+    if ns.IsCombatBlocked() then return end
+    if not ns.IsGamepadActive() then
+        ns.Print("|cffff9900게임패드 모드가 비활성화되어 있어 작동하지 않습니다.|r")
+        return
+    end
+    isBagBarLocked = not isBagBarLocked
+    ApplyGamepadBagBarState()
+    if isBagBarLocked then
+        ns.Print("가방 아이콘 바를 |cffff5555숨김(잠금)|r 처리했습니다.")
+    else
+        ns.Print("가방 아이콘 바를 |cff00ff00표시(해제)|r했습니다. 가방 교체/열쇠 확인 후 다시 입력하세요.")
+    end
+end
+
+
+-- 빠른 리로드 명령어 (/리로드, /ㄹㄹㄷ)
+SLASH_MYRELOADUI1 = "/리로드"
+SLASH_MYRELOADUI2 = "/ㄹㄹㄷ"
+SlashCmdList["MYRELOADUI"] = function()
+    if ns.IsCombatBlocked() then return end
+    ReloadUI()
+end
+

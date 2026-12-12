@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: zzzMyAddon
+## Notes: 패드 모드 및 편의 기능 통합 개인 애드온
+## Author: tgpark2000
+## Version: 1.1.0
+## SavedVariables: zzzMyAddonDB
+## SavedVariablesPerCharacter: zzzMyAddonCharDB
+
+
+# 1. 코어 및 공통 유틸리티
+Core.lua
+
+# 2. UI 및 패드 최적화
+GamepadAndUI.lua
+MapPin.lua
+
+# 3. 자동화 및 편의 기능
+AutoSell.lua
+AngleurSync.lua
+JumpSound.lua
+ChatKeyword.lua
+TooltipVerdict.lua
+PlayerMemo.lua
