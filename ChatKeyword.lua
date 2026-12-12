@@ -17,6 +17,7 @@ local CLEANUP_INTERVAL = 120 -- 히스토리 정리 주기 (120초마다 1회)
 local lastCleanupTime = 0
 
 chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _, _, arg8, arg9)
+        if type(sender) ~= "string" then return end
         if event == "ADDON_LOADED" and arg1 == addonName then
         zzzMyAddonCharDB = zzzMyAddonCharDB or {}
 
