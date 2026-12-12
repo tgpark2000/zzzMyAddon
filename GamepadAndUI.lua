@@ -530,3 +530,129 @@ combatGuard:SetScript("OnEvent", function()
         ChatFrame1EditBox:ClearFocus()
     end
 end)
+
+
+-- ==========================================
+-- 5. 비행 지도 오픈 시 패드 커서를 현재 위치(녹색 거점)로 이동 (완벽 동기화)
+-- ==========================================
+local swappedData = nil
+
+local function ClearTaxiRouteLines()
+    for i = 1, 40 do
+        local route = _G["TaxiRoute" .. i]
+        if route then route:Hide() end
+    end
+end
+
+local function RestoreSwappedTaxiButtons()
+    if not swappedData then return end
+    local b1, bCur = swappedData.b1, swappedData.bCur
+
+    if b1 and swappedData.p1 then
+        b1:ClearAllPoints()
+        b1:SetPoint(unpack(swappedData.p1))
+        b1:SetID(swappedData.id1)
+        if swappedData.t1 then b1:SetNormalTexture(swappedData.t1) end
+        if swappedData.en1 then b1:Enable() else b1:Disable() end
+    end
+    if bCur and swappedData.pCur then
+        bCur:ClearAllPoints()
+        bCur:SetPoint(unpack(swappedData.pCur))
+        bCur:SetID(swappedData.idCur)
+        if swappedData.tCur then bCur:SetNormalTexture(swappedData.tCur) end
+        if swappedData.enCur then bCur:Enable() else bCur:Disable() end
+    end
+    swappedData = nil
+end
+
+local function SwapFirstAndCurrentTaxiNode()
+    if not (ns.IsGamepadActive and ns.IsGamepadActive()) or InCombatLockdown() then return end
+    if not (TaxiFrame and TaxiFrame:IsShown()) then return end
+    if swappedData then return end
+
+    local numNodes = NumTaxiNodes and NumTaxiNodes() or 0
+    if numNodes == 0 then return end
+
+    local b1 = _G["TaxiButton1"]
+    local bCur = nil
+    local curIndex = nil
+
+    for i = 1, numNodes do
+        if TaxiNodeGetType(i) == "CURRENT" then
+            bCur = _G["TaxiButton" .. i]
+            curIndex = i
+            break
+        end
+    end
+
+    if b1 and bCur and b1 ~= bCur then
+        local p1 = { b1:GetPoint(1) }
+        local pCur = { bCur:GetPoint(1) }
+
+        if p1[1] and pCur[1] then
+            local tex1 = b1:GetNormalTexture() and b1:GetNormalTexture():GetTexture()
+            local texCur = bCur:GetNormalTexture() and bCur:GetNormalTexture():GetTexture()
+
+            swappedData = {
+                b1 = b1,
+                bCur = bCur,
+                p1 = p1,
+                pCur = pCur,
+                id1 = b1:GetID(),
+                idCur = bCur:GetID(),
+                t1 = tex1,
+                tCur = texCur,
+                en1 = b1:IsEnabled(),
+                enCur = bCur:IsEnabled(),
+            }
+
+            -- 1) 위치 및 ID 스왑
+            b1:ClearAllPoints()
+            b1:SetPoint(unpack(pCur))
+            b1:SetID(swappedData.idCur)
+
+            bCur:ClearAllPoints()
+            bCur:SetPoint(unpack(p1))
+            bCur:SetID(swappedData.id1)
+
+            -- 2) 아이콘 텍스처 스왑 (현재 위치에 초록 아이콘, 스톰윈드 자리에 일반 아이콘)
+            b1:SetNormalTexture(texCur or "Interface\\TaxiFrame\\UI-Taxi-Icon-Green")
+            bCur:SetNormalTexture(tex1 or "Interface\\TaxiFrame\\UI-Taxi-Icon-White")
+
+            -- 3) 스톰윈드로 이어진 기존 경로선 및 툴팁 즉시 제거
+            ClearTaxiRouteLines()
+            if GameTooltip then GameTooltip:Hide() end
+
+            -- 4) 현재 위치 툴팁 표시 후 클릭 방지(Disable)
+            if TaxiNodeName and curIndex and GameTooltip then
+                GameTooltip:SetOwner(b1, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(TaxiNodeName(curIndex), "", 1.0, 1.0, 1.0)
+                GameTooltip:AddLine(TAXINODETYPE_CURRENT or "(현재 위치)", 0.2, 1.0, 0.2)
+                GameTooltip:Show()
+            end
+
+            if swappedData.enCur then b1:Enable() else b1:Disable() end
+            if swappedData.en1 then bCur:Enable() else bCur:Disable() end
+        end
+    end
+end
+
+if TaxiFrame then
+    TaxiFrame:HookScript("OnShow", function()
+        swappedData = nil
+
+        local xBtn = TaxiFrame.CloseButton or TaxiCloseButton
+        if xBtn and xBtn:IsShown() then
+            xBtn:Hide()
+            C_Timer.After(0.25, function()
+                if TaxiFrame and TaxiFrame:IsShown() then xBtn:Show() end
+            end)
+        end
+
+        C_Timer.After(0.03, SwapFirstAndCurrentTaxiNode)
+    end)
+
+    TaxiFrame:HookScript("OnHide", function()
+        RestoreSwappedTaxiButtons()
+    end)
+end
