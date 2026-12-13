@@ -10,6 +10,9 @@ local POSITIONS = {
     { x = 175,  y = -24 },
 }
 local SLOT_SCALE_PERCENT = 90 -- [조정 가능] 기본 크기(42px) 대비 비율 (%)
+local MAX_PAGES = 7
+ns.MAX_PAGES = MAX_PAGES
+
 
 local currentPage = 1
 local lockedPage = nil
@@ -29,7 +32,7 @@ local function InitDB()
         if not zzzMyAddonExtraDB.keys[s] then zzzMyAddonExtraDB.keys[s] = DEFAULT_KEYS[s] end
     end
     if type(zzzMyAddonExtraDB.pages) ~= "table" then zzzMyAddonExtraDB.pages = {} end
-    for p = 1, 4 do
+    for p = 1, MAX_PAGES do
         if type(zzzMyAddonExtraDB.pages[p]) ~= "table" then zzzMyAddonExtraDB.pages[p] = {} end
         for s = 1, 4 do
             if type(zzzMyAddonExtraDB.pages[p][s]) ~= "table" then zzzMyAddonExtraDB.pages[p][s] = {} end
@@ -255,7 +258,7 @@ local function ApplyButton(btn)
     if InCombatLockdown() or not btn.actions then return end
     InitDB()
     local slot = btn.slotIndex
-    for p = 1, 4 do
+    for p = 1, MAX_PAGES do
         local a = btn.actions[p]
         local d = zzzMyAddonExtraDB.pages[p][slot]
         a:SetAttribute("type", nil)
@@ -308,13 +311,17 @@ local function ApplyKeyBindings()
 
     local idxLT = C_GamePad and C_GamePad.ButtonBindingToIndex and C_GamePad.ButtonBindingToIndex("PADLTRIGGER")
     local idxRT = C_GamePad and C_GamePad.ButtonBindingToIndex and C_GamePad.ButtonBindingToIndex("PADRTRIGGER")
+    local idxLB = C_GamePad and C_GamePad.ButtonBindingToIndex and C_GamePad.ButtonBindingToIndex("PADLSHOULDER")
+    local idxRB = C_GamePad and C_GamePad.ButtonBindingToIndex and C_GamePad.ButtonBindingToIndex("PADRSHOULDER")
 
-    for i = 1, 4 do
+    for i = 1, MAX_PAGES do
         local key = zzzMyAddonExtraDB.keys[i]
         local r = buttons[i] and buttons[i].router
         if key and key ~= "" and r then
             r:SetAttribute("geb-lt", idxLT and (idxLT + 1) or nil)
             r:SetAttribute("geb-rt", idxRT and (idxRT + 1) or nil)
+            r:SetAttribute("geb-lb", idxLB and (idxLB + 1) or nil)
+            r:SetAttribute("geb-rb", idxRB and (idxRB + 1) or nil)
             SetOverrideBindingClick(keyOwner, true, key, r:GetName(), "LeftButton")
         end
     end
@@ -364,7 +371,7 @@ local function CreateExtraSlot(index)
     btn.slotIndex = index
 
     btn.actions = {}
-    for p = 1, 4 do
+    for p = 1, MAX_PAGES do
         local a = CreateFrame("Button", "zzzExtraPadAction" .. index .. "_P" .. p, UIParent, "SecureActionButtonTemplate")
         a:RegisterForClicks("AnyDown", "AnyUp")
         a:SetAttribute("useOnKeyDown", false)
@@ -376,7 +383,7 @@ local function CreateExtraSlot(index)
     r:RegisterForClicks("AnyDown", "AnyUp")
     r:SetAttribute("useOnKeyDown", true)
     r:SetAttribute("type", "click")
-    for p = 1, 4 do
+    for p = 1, MAX_PAGES do
         r:SetAttribute("*clickbutton-geb" .. p, btn.actions[p])
     end
     r:Hide()
@@ -408,7 +415,11 @@ local function CreateExtraSlot(index)
         local lt, rt = self:GetAttribute("geb-lt"), self:GetAttribute("geb-rt")
         local ltDown = (pad and lt and pad[lt]) or IsShiftKeyDown()
         local rtDown = (pad and rt and pad[rt]) or IsControlKeyDown()
-        local page = (ltDown and rtDown and 4) or (ltDown and 2) or (rtDown and 3) or 1
+        local lb, rb = self:GetAttribute("geb-lb"), self:GetAttribute("geb-rb")
+        local lbDown = (pad and lb and pad[lb])
+        local rbDown = (pad and rb and pad[rb])
+        local page = (lbDown and rbDown and 7) or (lbDown and 5) or (rbDown and 6)
+            or (ltDown and rtDown and 4) or (ltDown and 2) or (rtDown and 3) or 1
         return "geb" .. page
     ]])
 
@@ -513,7 +524,10 @@ ev:SetScript("OnUpdate", function(_, elapsed)
     -- 2) LT / RT / LT+RT 트리거 상태 감지 및 화면 아이콘 실시간 전환
     local lt = (IsKeyDown and IsKeyDown("PADLTRIGGER")) or IsShiftKeyDown()
     local rt = (IsKeyDown and IsKeyDown("PADRTRIGGER")) or IsControlKeyDown()
-    local rawPage = (lt and rt and 4) or (lt and 2) or (rt and 3) or 1
+    local lb = IsKeyDown and IsKeyDown("PADLSHOULDER")
+    local rb = IsKeyDown and IsKeyDown("PADRSHOULDER")
+    local rawPage = (lb and rb and 7) or (lb and 5) or (rb and 6) or (lt and rt and 4) or (lt and 2) or (rt and 3) or 1  
+
     local hasCursor = (not inCombat) and (GetCursorInfo() ~= nil)
 
     if hasCursor then

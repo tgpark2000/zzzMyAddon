@@ -329,7 +329,7 @@ local function DumpPadSlots()
     local pages = db and db.pages
     if type(pages) ~= "table" then ns.Print("슬롯 데이터 없음"); return end
     local defaultKeys = ns.DEFAULT_KEYS or {}
-    for p = 1, 4 do
+    for p = 1, 7 do
         local out = {}
         for s = 1, 4 do
             local d = pages[p] and pages[p][s]
@@ -338,7 +338,9 @@ local function DumpPadSlots()
                 out[#out + 1] = keyName .. ":" .. (d.name or d.id) .. "(" .. d.id .. ")"
             end
         end
-        if #out > 0 then print(p .. "페이지 -> " .. table.concat(out, ", ")) end
+        local PAGE_LABELS = { "기본", "LT", "RT", "LT+RT", "LB", "RB", "LB+RB" }
+        -- 출력 줄 교체:
+        if #out > 0 then print(p .. "페이지(" .. PAGE_LABELS[p] .. ") -> " .. table.concat(out, ", ")) end
     end
 end
 
