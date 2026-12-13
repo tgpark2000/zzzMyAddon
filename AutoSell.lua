@@ -1,5 +1,23 @@
 local addonName, ns = ...
 
+local function FormatMoney(copper)
+    copper = math.floor(math.abs(copper or 0))
+    if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
+        return C_CurrencyInfo.GetCoinTextureString(copper)
+    elseif GetCoinTextureString then
+        return GetCoinTextureString(copper)
+    end
+
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    local parts = {}
+    if g > 0 then table.insert(parts, g .. "|cffffd700골드|r") end
+    if s > 0 then table.insert(parts, s .. "|cffc7c7cf실버|r") end
+    if c > 0 or #parts == 0 then table.insert(parts, c .. "|cffeda55f코퍼|r") end
+    return table.concat(parts, " ")
+end
+
 local merchantFrame = CreateFrame("Frame")
 merchantFrame:RegisterEvent("MERCHANT_SHOW")
 merchantFrame:SetScript("OnEvent", function()
@@ -37,7 +55,7 @@ merchantFrame:SetScript("OnEvent", function()
                 RepairAllItems()
                 repairedAmount = repairCost
             else
-                print("|cffff5555[zzzMyAddon]|r 골드가 부족하여 장비를 수리하지 못했습니다. (필요: " .. GetCoinTextureString(repairCost) .. ")")
+                print("|cffff5555[zzzMyAddon]|r 골드가 부족하여 장비를 수리하지 못했습니다. (필요: " .. FormatMoney(repairCost) .. ")")
             end
         end
 
@@ -52,16 +70,17 @@ merchantFrame:SetScript("OnEvent", function()
             local sellProfit = GetMoney() - moneyBeforeSell
             if sellProfit < 0 then sellProfit = 0 end
 
+            local printFn = ns.Print or print
             if sellProfit > 0 and repairedAmount > 0 then
                 local net = sellProfit - repairedAmount
                 local netText = (net >= 0)
-                    and ("|cff00ff00+" .. GetCoinTextureString(net) .. "|r")
-                    or ("|cffff5555-" .. GetCoinTextureString(-net) .. "|r")
-                ns.Print("잡템 판매: " .. GetCoinTextureString(sellProfit) .. " / 수리비: " .. GetCoinTextureString(repairedAmount) .. " (순수익: " .. netText .. ")")
+                    and ("|cff00ff00+" .. FormatMoney(net) .. "|r")
+                    or ("|cffff5555-" .. FormatMoney(-net) .. "|r")
+                printFn("잡템 판매: " .. FormatMoney(sellProfit) .. " / 수리비: " .. FormatMoney(repairedAmount) .. " (순수익: " .. netText .. ")")
             elseif sellProfit > 0 then
-                ns.Print("잡템 일괄 판매 수익: " .. GetCoinTextureString(sellProfit))
+                printFn("잡템 일괄 판매 수익: " .. FormatMoney(sellProfit))
             elseif repairedAmount > 0 then
-                ns.Print("장비 자동 수리 비용: " .. GetCoinTextureString(repairedAmount))
+                printFn("장비 자동 수리 비용: " .. FormatMoney(repairedAmount))
             end
         end)
     end)
