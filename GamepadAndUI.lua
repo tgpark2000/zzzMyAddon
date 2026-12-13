@@ -1,4 +1,7 @@
 local addonName, ns = ...
+local function IsSecret(val)
+    return issecretvalue and issecretvalue(val)
+end
 
 -- ==========================================
 -- 1. 입력 범례 위치 고정 (채팅창 위)
@@ -155,8 +158,8 @@ local function UpdatePlayerPowerTicks()
 
     local width = bar:GetWidth()
     local height = bar:GetHeight()
-    if width <= 0 then width = 124 end
-    if height <= 0 then height = 10 end
+    if IsSecret(width) or width <= 0 then width = 124 end
+    if IsSecret(height) or height <= 0 then height = 10 end
 
     for _, t in ipairs(playerPowerTicks) do
         t:Hide()
@@ -209,8 +212,15 @@ local function UpdateUnitHealthTicks(unit)
 
     local width = bar:GetWidth()
     local height = bar:GetHeight()
-    if width <= 0 then width = 119 end
-    if height <= 0 then height = 12 end
+    if IsSecret(width) or IsSecret(height) then
+        local cachedW, cachedH = lastUnitBarSize[unit]:match("^([%d%.]+)_([%d%.]+)$")
+        width = tonumber(cachedW) or 126
+        height = tonumber(cachedH) or 20
+    else
+        if width <= 0 then width = 119 end
+        if height <= 0 then height = 12 end
+    end
+
 
     local sizeKey = string.format("%.1f_%.1f", width, height)
     if lastUnitBarSize[unit] == sizeKey then
@@ -600,9 +610,6 @@ f:SetScript("OnEvent", function(_, event, arg1)
     if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         if arg1 == "player" or arg1 == "target" or arg1 == "focus" then
             UpdateUnitHealthColor(arg1)
-            if arg1 == "target" or arg1 == "focus" then
-                UpdateUnitHealthTicks(arg1)
-            end
         end
         return
     end
