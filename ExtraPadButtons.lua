@@ -1,44 +1,47 @@
 local addonName, ns = ...
-
 local DEFAULT_KEYS = { "NUMPAD7", "NUMPAD1", "NUMPAD9", "NUMPAD3" }
 ns.DEFAULT_KEYS = DEFAULT_KEYS
-
-local POSITIONS = {
-    { x = -175, y = 24 },
-    { x = -175, y = -24 },
-    { x = 175,  y = 24 },
-    { x = 175,  y = -24 },
-}
-local SLOT_SCALE_PERCENT = 90 -- [조정 가능] 기본 크기(42px) 대비 비율 (%)
-local MAX_PAGES = 7
-ns.MAX_PAGES = MAX_PAGES
-
-
-local currentPage = 1
-local lockedPage = nil
-local lockStartTime = 0
-
-local buttons = {}
+local POSITIONS = { { x = -175, y = 24 }, { x = -175, y = -24 }, { x = 175, y = 24 }, { x = 175, y = -24 } }
+local SLOT_SCALE_PERCENT = 90
+local VALID_PAGES = { 101,102,103,104,105,106,107, 201,202,203,204,205,206,207, 301,302,303,304,305,306,307 }
+ns.VALID_PAGES = VALID_PAGES
+local currentPage, lockedPage, lockStartTime, buttons = 101, nil, 0, {}
 local keyOwner = CreateFrame("Frame", "zzzExtraPadKeyOwner", UIParent)
-
-local function IsSecret(val)
-    return issecretvalue and issecretvalue(val)
+local function IsSecret(val) return issecretvalue and issecretvalue(val) end
+local function GetSpec() return (GetActiveTalentGroup and GetActiveTalentGroup() == 2) and 2 or 1 end
+local function GetBar()
+    local b = GamepadMainActionBarFramePageUnitLeftCenteredAnchorLeftBarActionButton1
+    local act = b and b.action
+    if act == 213 then return 2 elseif act == 241 then return 3 end
+    return 1
 end
+
+
+local function GetActivePages()
+    zzzMyAddonExtraDB = zzzMyAddonExtraDB or {}
+    zzzMyAddonExtraDB.specs = zzzMyAddonExtraDB.specs or {}
+    local sp = GetSpec()
+    zzzMyAddonExtraDB.specs[sp] = zzzMyAddonExtraDB.specs[sp] or {}
+    zzzMyAddonExtraDB.specs[sp][currentPage] = zzzMyAddonExtraDB.specs[sp][currentPage] or { {}, {}, {}, {} }
+    return zzzMyAddonExtraDB.specs[sp]
+end
+
+ns.GetActiveExtraPages = GetActivePages
 
 local function InitDB()
     if type(zzzMyAddonExtraDB) ~= "table" then zzzMyAddonExtraDB = {} end
     if type(zzzMyAddonExtraDB.keys) ~= "table" then zzzMyAddonExtraDB.keys = {} end
-    for s = 1, 4 do
-        if not zzzMyAddonExtraDB.keys[s] then zzzMyAddonExtraDB.keys[s] = DEFAULT_KEYS[s] end
-    end
-    if type(zzzMyAddonExtraDB.pages) ~= "table" then zzzMyAddonExtraDB.pages = {} end
-    for p = 1, MAX_PAGES do
-        if type(zzzMyAddonExtraDB.pages[p]) ~= "table" then zzzMyAddonExtraDB.pages[p] = {} end
-        for s = 1, 4 do
-            if type(zzzMyAddonExtraDB.pages[p][s]) ~= "table" then zzzMyAddonExtraDB.pages[p][s] = {} end
+    for s = 1, 4 do if not zzzMyAddonExtraDB.keys[s] then zzzMyAddonExtraDB.keys[s] = DEFAULT_KEYS[s] end end
+    if type(zzzMyAddonExtraDB.specs) ~= "table" then zzzMyAddonExtraDB.specs = {} end
+    for sp = 1, 2 do
+        if type(zzzMyAddonExtraDB.specs[sp]) ~= "table" then zzzMyAddonExtraDB.specs[sp] = {} end
+        for _, p in ipairs(VALID_PAGES) do
+            if type(zzzMyAddonExtraDB.specs[sp][p]) ~= "table" then zzzMyAddonExtraDB.specs[sp][p] = {} end
+            for s = 1, 4 do if type(zzzMyAddonExtraDB.specs[sp][p][s]) ~= "table" then zzzMyAddonExtraDB.specs[sp][p][s] = {} end end
         end
     end
 end
+
 
 local function GetSafeSpellInfo(idOrName)
     if C_Spell and C_Spell.GetSpellInfo then
@@ -53,7 +56,7 @@ local function GetSafeSpellInfo(idOrName)
 end
 
 local function UpdateCooldown(btn)
-    local d = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    local d = GetActivePages()[currentPage][btn.slotIndex]
     if not d or not d.type or not d.id then btn.cooldown:Hide(); return end
 
     local t, targetId = d.type, d.id
@@ -94,7 +97,7 @@ local function UpdateCooldown(btn)
 end
 
 local function UpdateButtonUsability(btn)
-    local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    local data = GetActivePages()[currentPage][btn.slotIndex]
     if not data or not data.type or not data.id then
         btn.icon:SetVertexColor(1, 1, 1)
         return
@@ -164,7 +167,7 @@ local REAGENT_SPELLS = {
 
 local function UpdateButtonCount(btn)
     if not btn.countText then return end
-    local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    local data = GetActivePages()[currentPage][btn.slotIndex]
     if not data or not data.type or not data.id then
         btn.countText:SetText("")
         return
@@ -227,7 +230,7 @@ end
 
 local function UpdateButtonVisuals(btn)
     InitDB()
-    local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    local data = GetActivePages()[currentPage][btn.slotIndex]
     if btn.macroName then btn.macroName:SetText("") end
 
     if data and data.type and data.id then
@@ -267,9 +270,9 @@ local function ApplyButton(btn)
     if InCombatLockdown() or not btn.actions then return end
     InitDB()
     local slot = btn.slotIndex
-    for p = 1, MAX_PAGES do
+    for _, p in ipairs(VALID_PAGES) do
         local a = btn.actions[p]
-        local d = zzzMyAddonExtraDB.pages[p][slot]
+        local d = GetActivePages()[p][slot]
         a:SetAttribute("type", nil)
         a:SetAttribute("spell", nil)
         a:SetAttribute("macro", nil)
@@ -320,7 +323,7 @@ local function HandleReceiveDrag(btn)
     local parsed = ParseDragCursor()
     if not parsed then return end
     InitDB()
-    zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex] = parsed
+    GetActivePages()[currentPage][btn.slotIndex] = parsed
     ClearCursor()
     lockedPage = nil
     btn:SetAttribute("type", nil)
@@ -343,7 +346,8 @@ local function ApplyKeyBindings()
     local idxLB = C_GamePad and C_GamePad.ButtonBindingToIndex and C_GamePad.ButtonBindingToIndex("PADLSHOULDER")
     local idxRB = C_GamePad and C_GamePad.ButtonBindingToIndex and C_GamePad.ButtonBindingToIndex("PADRSHOULDER")
 
-    for i = 1, MAX_PAGES do
+    local curBar = GetBar()
+    for i = 1, 4 do
         local key = zzzMyAddonExtraDB.keys[i]
         local r = buttons[i] and buttons[i].router
         if key and key ~= "" and r then
@@ -351,6 +355,7 @@ local function ApplyKeyBindings()
             r:SetAttribute("geb-rt", idxRT and (idxRT + 1) or nil)
             r:SetAttribute("geb-lb", idxLB and (idxLB + 1) or nil)
             r:SetAttribute("geb-rb", idxRB and (idxRB + 1) or nil)
+            r:SetAttribute("geb-bar", curBar)
             SetOverrideBindingClick(keyOwner, true, key, r:GetName(), "LeftButton")
         end
     end
@@ -400,20 +405,17 @@ local function CreateExtraSlot(index)
     btn.slotIndex = index
 
     btn.actions = {}
-    for p = 1, MAX_PAGES do
+    local r = CreateFrame("Button", "zzzExtraPadRoute" .. index, UIParent, "SecureActionButtonTemplate")
+    r:RegisterForClicks("AnyDown", "AnyUp")
+    r:SetAttribute("useOnKeyDown", true)
+    r:SetAttribute("type", "click")
+    for _, p in ipairs(VALID_PAGES) do
         local a = CreateFrame("Button", "zzzExtraPadAction" .. index .. "_P" .. p, UIParent, "SecureActionButtonTemplate")
         a:RegisterForClicks("AnyDown", "AnyUp")
         a:SetAttribute("useOnKeyDown", false)
         a:Hide()
         btn.actions[p] = a
-    end
-
-    local r = CreateFrame("Button", "zzzExtraPadRoute" .. index, UIParent, "SecureActionButtonTemplate")
-    r:RegisterForClicks("AnyDown", "AnyUp")
-    r:SetAttribute("useOnKeyDown", true)
-    r:SetAttribute("type", "click")
-    for p = 1, MAX_PAGES do
-        r:SetAttribute("*clickbutton-geb" .. p, btn.actions[p])
+        r:SetAttribute("*clickbutton-geb" .. p, a)
     end
     r:Hide()
     btn.router = r
@@ -449,9 +451,10 @@ local function CreateExtraSlot(index)
         local lb, rb = self:GetAttribute("geb-lb"), self:GetAttribute("geb-rb")
         local lbDown = (pad and lb and pad[lb])
         local rbDown = (pad and rb and pad[rb])
-        local page = (lbDown and rbDown and 7) or (lbDown and 5) or (rbDown and 6)
+        local combo = (lbDown and rbDown and 7) or (lbDown and 5) or (rbDown and 6)
             or (ltDown and rtDown and 4) or (ltDown and 2) or (rtDown and 3) or 1
-        return "geb" .. page
+        local bar = self:GetAttribute("geb-bar") or 1
+        return "geb" .. (bar * 100 + combo)
     ]])
 
     btn:SetAttribute("type", "click")
@@ -476,7 +479,7 @@ local function CreateExtraSlot(index)
 
     btn:HookScript("OnMouseUp", function(self, mb)
         if mb == "RightButton" and IsShiftKeyDown() and not InCombatLockdown() then
-            zzzMyAddonExtraDB.pages[currentPage][index] = {}
+            GetActivePages()[currentPage][index] = {}
             ApplyButton(self)
         end
     end)
@@ -486,7 +489,7 @@ end
 local hoveredSlot = nil
 local function ShowSlotTooltip(btn)
     InitDB()
-    local d = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    local d = GetActivePages()[currentPage][btn.slotIndex]
     if not d or not d.type or not d.id then
         if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
         return
@@ -516,6 +519,20 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
+ev:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
+ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+
+local lastBar = 1
+local function RefreshSpecAndBar()
+    C_Timer.After(0.05, function()
+        if not InCombatLockdown() then
+            for i = 1, 4 do if buttons[i] then ApplyButton(buttons[i]) end end
+            ApplyKeyBindings()
+        end
+    end)
+end
+
+
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         InitDB()
@@ -532,6 +549,8 @@ ev:SetScript("OnEvent", function(_, event)
         for i = 1, 4 do
             if buttons[i] then UpdateButtonCount(buttons[i]) end
         end
+    elseif event == "ACTIONBAR_PAGE_CHANGED" or event == "ACTIVE_TALENT_GROUP_CHANGED" then
+        RefreshSpecAndBar()
     elseif event == "PLAYER_REGEN_ENABLED" then
         for i = 1, 4 do
             if buttons[i] then ApplyButton(buttons[i]) end
@@ -566,10 +585,15 @@ ev:SetScript("OnUpdate", function(_, elapsed)
     local rb = IsKeyDown and IsKeyDown("PADRSHOULDER")
     local rawPage = (lb and rb and 7) or (lb and 5) or (rb and 6) or (lt and rt and 4) or (lt and 2) or (rt and 3) or 1  
 
-    local hasCursor = (not inCombat) and (GetCursorInfo() ~= nil)
+    local curBar = GetBar()
+    if curBar ~= lastBar then lastBar = curBar; RefreshSpecAndBar() end
 
+    local combo = (lb and rb and 7) or (lb and 5) or (rb and 6) or (lt and rt and 4) or (lt and 2) or (rt and 3) or 1
+    local rawPage = curBar * 100 + combo
+
+    local hasCursor = (not inCombat) and (GetCursorInfo() ~= nil)
     if hasCursor then
-        if not lockedPage and rawPage > 1 then
+        if not lockedPage and combo > 1 then
             lockedPage = rawPage
             lockStartTime = GetTime()
         elseif lockedPage and (GetTime() - lockStartTime) > 15 then

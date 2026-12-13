@@ -326,10 +326,13 @@ end
 
 local function DumpPadSlots()
     local db = zzzMyAddonExtraDB
-    local pages = db and db.pages
+    local pages = ns.GetActiveExtraPages and ns.GetActiveExtraPages()
     if type(pages) ~= "table" then ns.Print("슬롯 데이터 없음"); return end
     local defaultKeys = ns.DEFAULT_KEYS or {}
-    for p = 1, 7 do
+    local spec = (GetActiveTalentGroup and GetActiveTalentGroup() == 2) and 2 or 1
+    local LABELS = { "기본", "LT", "RT", "LT+RT", "LB", "RB", "LB+RB" }
+    ns.Print(string.format("[%d번 특성] 등록된 백버튼 슬롯 목록", spec))
+    for _, p in ipairs(ns.VALID_PAGES or {}) do
         local out = {}
         for s = 1, 4 do
             local d = pages[p] and pages[p][s]
@@ -338,9 +341,10 @@ local function DumpPadSlots()
                 out[#out + 1] = keyName .. ":" .. (d.name or d.id) .. "(" .. d.id .. ")"
             end
         end
-        local PAGE_LABELS = { "기본", "LT", "RT", "LT+RT", "LB", "RB", "LB+RB" }
-        -- 출력 줄 교체:
-        if #out > 0 then print(p .. "페이지(" .. PAGE_LABELS[p] .. ") -> " .. table.concat(out, ", ")) end
+        if #out > 0 then
+            local bar, combo = math.floor(p / 100), p % 100
+            print(string.format("%d번 바 - %d페이지(%s) -> %s", bar, p, LABELS[combo] or "", table.concat(out, ", ")))
+        end
     end
 end
 
