@@ -244,6 +244,15 @@ local function UpdateButtonVisuals(btn)
             local iName = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(data.id)) or (GetItemInfo and GetItemInfo(data.id))
             btn.icon:SetTexture(tex)
             if btn.macroName then btn.macroName:SetText(iName or "") end
+        elseif data.type == "pet" and C_PetJournal then
+            local _, _, _, _, _, _, _, _, pIcon = C_PetJournal.GetPetInfoByPetID(data.id)
+            btn.icon:SetTexture(pIcon)
+            if btn.macroName then btn.macroName:SetText(data.name or "") end
+        elseif data.type == "equipset" and C_EquipmentSet then
+            local setID = C_EquipmentSet.GetEquipmentSetID(data.name)
+            local _, setIcon = setID and C_EquipmentSet.GetEquipmentSetInfo(setID)
+            btn.icon:SetTexture(setIcon)
+            if btn.macroName then btn.macroName:SetText(data.name or "") end
         end
     else
         btn.icon:SetTexture(nil)
@@ -273,27 +282,45 @@ local function ApplyButton(btn)
                 a:SetAttribute("macro", d.id)
             elseif d.type == "item" then
                 a:SetAttribute("item", "item:" .. d.id)
+            elseif d.type == "pet" then
+                a:SetAttribute("type", "macro")
+                a:SetAttribute("macrotext", "/summonpet " .. (d.name or ""))
+            elseif d.type == "equipset" then
+                a:SetAttribute("type", "macro")
+                a:SetAttribute("macrotext", "/equipset " .. (d.name or ""))
             end
         end
     end
 end
 
+local function ParseDragCursor()
+    local cType, a, b, c, d = GetCursorInfo()
+    if cType == "spell" then
+        local spId = c or d
+        return { type = "spell", id = spId, name = GetSafeSpellInfo(spId) }
+    elseif cType == "item" or cType == "macro" then
+        return { type = cType, id = a }
+    elseif cType == "companion" then
+        local _, cName, spId = GetCompanionInfo(b, a)
+        return { type = "spell", id = spId, name = cName }
+    elseif cType == "mount" and C_MountJournal then
+        local mName, spId = C_MountJournal.GetMountInfoByID(a)
+        return { type = "spell", id = spId, name = mName }
+    elseif cType == "battlepet" and C_PetJournal then
+        local _, pCustom, _, _, _, _, _, pSpec = C_PetJournal.GetPetInfoByPetID(a)
+        return { type = "pet", id = a, name = pCustom or pSpec }
+    elseif cType == "equipmentset" then
+        return { type = "equipset", id = a, name = tostring(a) }
+    end
+    return nil
+end
+
 local function HandleReceiveDrag(btn)
     if InCombatLockdown() then return end
-    local cType, id1, _, id3, id4 = GetCursorInfo()
-    if not cType then return end
-
+    local parsed = ParseDragCursor()
+    if not parsed then return end
     InitDB()
-    local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
-    if cType == "spell" then
-        local spellID = id3 or id4
-        local spellName = GetSafeSpellInfo(spellID)
-        data.type, data.id, data.name = "spell", spellID, spellName
-    elseif cType == "macro" or cType == "item" then
-        data.type, data.id, data.name = cType, id1, nil
-    else
-        return
-    end
+    zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex] = parsed
     ClearCursor()
     lockedPage = nil
     btn:SetAttribute("type", nil)
@@ -303,6 +330,8 @@ local function HandleReceiveDrag(btn)
         end
     end)
 end
+
+
 
 local function ApplyKeyBindings()
     if InCombatLockdown() then return end
@@ -425,15 +454,25 @@ local function CreateExtraSlot(index)
         return "geb" .. page
     ]])
 
+    btn:SetAttribute("type", "click")
+    btn:SetAttribute("type1", "click")
+    btn:SetAttribute("clickbutton", r)
+    btn:SetAttribute("clickbutton1", r)
+
     btn:SetScript("PreClick", function(self, _, down)
         if GetCursorInfo() then
-            HandleReceiveDrag(self)
+            if not InCombatLockdown() then
+                self:SetAttribute("type1", nil)
+                HandleReceiveDrag(self)
+                C_Timer.After(0.06, function()
+                    if self and not InCombatLockdown() then self:SetAttribute("type1", "click") end
+                end)
+            end
             return
         end
-        if down then
-            PlayPressEffect()
-        end
+        if down then PlayPressEffect() end
     end)
+
 
     btn:HookScript("OnMouseUp", function(self, mb)
         if mb == "RightButton" and IsShiftKeyDown() and not InCombatLockdown() then
@@ -447,33 +486,30 @@ end
 local hoveredSlot = nil
 local function ShowSlotTooltip(btn)
     InitDB()
-    local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
-    if not data or not data.type or not data.id then
+    local d = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    if not d or not d.type or not d.id then
         if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
         return
     end
-    if GameTooltip_SetDefaultAnchor then
-        GameTooltip_SetDefaultAnchor(GameTooltip, btn)
-    else
-        GameTooltip:SetOwner(btn, "ANCHOR_NONE")
-        GameTooltip:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -13, 130)
-    end
-
-    if data.type == "spell" then
-        if GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(data.id)
-        else GameTooltip:SetText(data.name or GetSafeSpellInfo(data.id) or tostring(data.id), 1, 1, 1) end
-    elseif data.type == "macro" then
-        local mName, _, mBody = GetMacroInfo(data.id)
-        if mName then
-            GameTooltip:AddLine(mName, 1, 1, 1)
-            if mBody and mBody ~= "" then GameTooltip:AddLine(mBody, 0.8, 0.8, 0.8, true) end
-        end
-    elseif data.type == "item" then
-        if GameTooltip.SetItemByID then GameTooltip:SetItemByID(data.id)
-        else GameTooltip:SetHyperlink("item:" .. data.id) end
+    GameTooltip_SetDefaultAnchor(GameTooltip, btn)
+    if d.type == "spell" then
+        GameTooltip:SetSpellByID(d.id)
+    elseif d.type == "macro" then
+        local mName, _, mBody = GetMacroInfo(d.id)
+        if mName then GameTooltip:SetText(mName, 1, 1, 1); GameTooltip:AddLine(mBody or "", 0.8, 0.8, 0.8, true) end
+    elseif d.type == "item" then
+        GameTooltip:SetItemByID(d.id)
+    elseif d.type == "pet" and C_PetJournal then
+        local _, cName, _, _, _, _, _, sName, _, _, _, desc = C_PetJournal.GetPetInfoByPetID(d.id)
+        GameTooltip:SetText(cName or sName or d.name or "", 1, 1, 1)
+        if desc and desc ~= "" then GameTooltip:AddLine(desc, 0.8, 0.8, 0.8, true) end
+    elseif d.type == "equipset" then
+        GameTooltip:SetText("장비 세트: " .. (d.name or ""), 1, 0.82, 0)
+        if GameTooltip.SetEquipmentSet then GameTooltip:SetEquipmentSet(d.name) end
     end
     GameTooltip:Show()
 end
+
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
