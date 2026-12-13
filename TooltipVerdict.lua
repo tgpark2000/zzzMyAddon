@@ -74,3 +74,46 @@ end
 GameTooltip:HookScript("OnUpdate", function(self)
     AppendDisenchantVerdict(self)
 end)
+
+-- =========================================================================
+-- 한손 무기/장신구/반지 비교 툴팁 순서 교정 (상점/가방 전환 글리치 완전 제거)
+-- =========================================================================
+local isAnchoringComparison = false
+
+local function FixComparisonTooltipOrder()
+    if isAnchoringComparison then return end
+    if not (ShoppingTooltip1 and ShoppingTooltip2 and GameTooltip) then return end
+    if not (ShoppingTooltip1:IsShown() and ShoppingTooltip2:IsShown()) then return end
+
+    local gLeft = GameTooltip:GetLeft()
+    local s1Left = ShoppingTooltip1:GetLeft()
+    local s2Left = ShoppingTooltip2:GetLeft()
+    if not (gLeft and s1Left and s2Left) then return end
+
+    isAnchoringComparison = true
+    if s1Left < gLeft and s2Left < gLeft then
+        if s1Left >= s2Left then
+            ShoppingTooltip2:ClearAllPoints()
+            ShoppingTooltip2:SetPoint("TOPRIGHT", GameTooltip, "TOPLEFT", -2, 0)
+            ShoppingTooltip1:ClearAllPoints()
+            ShoppingTooltip1:SetPoint("TOPRIGHT", ShoppingTooltip2, "TOPLEFT", -2, 0)
+        end
+    elseif s1Left > gLeft and s2Left > gLeft then
+        if s1Left >= s2Left then
+            ShoppingTooltip1:ClearAllPoints()
+            ShoppingTooltip1:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", 2, 0)
+            ShoppingTooltip2:ClearAllPoints()
+            ShoppingTooltip2:SetPoint("TOPLEFT", ShoppingTooltip1, "TOPRIGHT", 2, 0)
+        end
+    end
+    isAnchoringComparison = false
+end
+
+if GameTooltip_AnchorComparisonTooltips then
+    hooksecurefunc("GameTooltip_AnchorComparisonTooltips", FixComparisonTooltipOrder)
+end
+
+if ShoppingTooltip2 then
+    ShoppingTooltip2:HookScript("OnShow", FixComparisonTooltipOrder)
+    ShoppingTooltip2:HookScript("OnSizeChanged", FixComparisonTooltipOrder)
+end
