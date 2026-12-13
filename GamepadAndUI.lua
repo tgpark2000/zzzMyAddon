@@ -506,9 +506,31 @@ StaticPopupDialogs["ZZZMYADDON_NEW_CHAR_PROMPT"] = {
 -- ==========================================
 -- 4. 이벤트 등록
 -- ==========================================
+local pendingPadPopup = nil
+local pendingNewChar = nil
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
+f:RegisterEvent("PLAYER_REGEN_ENABLED")
+local function CheckAndShowPadPrompt()
+    local fullName = GetUnitName("player", false)
+    if not fullName or not zzzMyAddonDB then return end
+    if InCombatLockdown() then
+        if zzzMyAddonDB[fullName] == nil then pendingNewChar = fullName; return end
+        local wantPad = (zzzMyAddonDB[fullName] == true)
+        local opt = Settings and Settings.GetSetting("GAMEPAD_INTERFACE_TOGGLE")
+        local curPad = opt and (opt:GetValue() == true or opt:GetValue() == 1)
+        if opt and curPad ~= wantPad then pendingPadPopup = wantPad end
+        return
+    end
+    if zzzMyAddonDB[fullName] == nil then StaticPopup_Show("ZZZMYADDON_NEW_CHAR_PROMPT", fullName); return end
+
+    local wantPad = (zzzMyAddonDB[fullName] == true)
+    local opt = Settings and Settings.GetSetting("GAMEPAD_INTERFACE_TOGGLE")
+    local curPad = opt and (opt:GetValue() == true or opt:GetValue() == 1)
+    if opt and curPad ~= wantPad then ShowPadPopup(wantPad) end
+end
+
 f:RegisterUnitEvent("UNIT_MAXPOWER", "player")
 f:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
 f:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -534,22 +556,19 @@ f:SetScript("OnEvent", function(_, event, arg1)
             EnsureManaBarBackground("player")
             EnsureManaBarBackground("target")
             EnsureManaBarBackground("focus")
-
-            local fullName = GetUnitName("player", false)
-            if not fullName or not zzzMyAddonDB then return end
-
-            if zzzMyAddonDB[fullName] == nil then
-                StaticPopup_Show("ZZZMYADDON_NEW_CHAR_PROMPT", fullName)
-                return
-            end
-
-            local wantPad = (zzzMyAddonDB[fullName] == true)
-            local opt = Settings and Settings.GetSetting("GAMEPAD_INTERFACE_TOGGLE")
-            local curPad = opt and (opt:GetValue() == true or opt:GetValue() == 1)
-            if opt and curPad ~= wantPad then
-                ShowPadPopup(wantPad)
-            end
+            CheckAndShowPadPrompt()
         end)
+    end
+
+    if event == "PLAYER_REGEN_ENABLED" then
+        if pendingNewChar then
+            local name = pendingNewChar; pendingNewChar = nil
+            StaticPopup_Show("ZZZMYADDON_NEW_CHAR_PROMPT", name)
+        elseif pendingPadPopup ~= nil then
+            local mode = pendingPadPopup; pendingPadPopup = nil
+            ShowPadPopup(mode)
+        end
+        return
     end
     
     if event == "ADDON_LOADED" and arg1 == addonName then
