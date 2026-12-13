@@ -653,7 +653,7 @@ local function RestoreSwappedTaxiButtons()
         bTarget:ClearAllPoints()
         bTarget:SetPoint(unpack(swappedData.pTarget))
         bTarget:SetID(swappedData.idTarget)
-        bTarget._isDummyCurrent = nil
+        bTarget._isFakeCur = nil
         if swappedData.tTarget then bTarget:SetNormalTexture(swappedData.tTarget) end
         if swappedData.enTarget then bTarget:Enable() else bTarget:Disable() end
     end
@@ -680,30 +680,28 @@ local function SwapFirstAndCurrentTaxiNode()
     local curIndex = nil
 
     -- 1번 인덱스부터 순회하여 패드 커서가 가장 먼저 잡는 '첫 번째 활성 버튼(bFirst)'과 '현재 위치(bCur)' 탐색
+    local padFocus, firstEnable, topEnable, maxY = nil, nil, nil, -999999
+    local tipOwner = GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner()
     for i = 1, numNodes do
         local btn = _G["TaxiButton" .. i]
         if btn and btn:IsShown() then
-            -- 현재 위치 클릭 방지용 후킹 (최초 1회)
-            if not btn._dummyHooked then
-                btn._dummyHooked = true
-                local origOnClick = btn:GetScript("OnClick")
-                btn:SetScript("OnClick", function(self, ...)
-                    if self._isDummyCurrent then return end
-                    if origOnClick then origOnClick(self, ...) end
+            if not btn._blockClick then
+                btn._blockClick = true
+                local oldClick = btn:GetScript("OnClick")
+                btn:SetScript("OnClick", function(s, ...)
+                    if not s._isFakeCur and oldClick then oldClick(s, ...) end
                 end)
             end
-
-            local nodeType = TaxiNodeGetType(i)
-            if nodeType == "CURRENT" then
-                bCur = btn
-                curIndex = i
-            end
-
-            if not bFirst and btn:IsEnabled() then
-                bFirst = btn
+            if TaxiNodeGetType(i) == "CURRENT" then bCur, curIndex = btn, i end
+            if btn:IsEnabled() then
+                if not firstEnable then firstEnable = btn end
+                if btn == tipOwner or btn:IsMouseOver() then padFocus = btn end
+                local _, _, _, _, y = btn:GetPoint(1)
+                if y and y > maxY then maxY, topEnable = y, btn end
             end
         end
     end
+    bFirst = padFocus or topEnable or firstEnable
 
     -- 첫 번째 활성 버튼(bFirst, 예: 스톰윈드)과 현재 위치 버튼(bCur, 예: 사우스쇼어)을 스왑
     if bFirst and bCur and bFirst ~= bCur then
@@ -745,7 +743,7 @@ local function SwapFirstAndCurrentTaxiNode()
             if GameTooltip then GameTooltip:Hide() end
 
             -- 4) 패드 포커스가 다른 곳으로 튀지 않도록 bFirst는 활성 상태 유지(클릭만 차단)
-            bFirst._isDummyCurrent = true
+            bFirst._isFakeCur = true
             bFirst:Enable()
             if swappedData.enTarget then bCur:Enable() else bCur:Disable() end
 
@@ -773,7 +771,7 @@ if TaxiFrame then
             end)
         end
 
-        C_Timer.After(0.03, SwapFirstAndCurrentTaxiNode)
+        C_Timer.After(0.08, SwapFirstAndCurrentTaxiNode)
     end)
 
     TaxiFrame:HookScript("OnHide", function()
