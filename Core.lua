@@ -316,3 +316,76 @@ SlashCmdList["MYRELOADUI"] = function()
     ReloadUI()
 end
 
+-- =========================================================================
+-- 스킬 ID 및 이름 확인 (/스킬확인, /스킬id)
+-- =========================================================================
+local function ShowSpellHelp(err)
+    if err then ns.Print("|cffff5555" .. err .. "|r") end
+    ns.Print("사용법: /스킬확인 [이름] | 마우스오버 후 /스킬확인 | /스킬확인 슬롯")
+end
+
+local function DumpPadSlots()
+    local db = zzzMyAddonExtraDB
+    local pages = db and db.pages
+    if type(pages) ~= "table" then ns.Print("슬롯 데이터 없음"); return end
+    local defaultKeys = ns.DEFAULT_KEYS or {}
+    for p = 1, 4 do
+        local out = {}
+        for s = 1, 4 do
+            local d = pages[p] and pages[p][s]
+            if d and d.type and d.id then
+                local keyName = (db.keys and db.keys[s]) or defaultKeys[s] or tostring(s)
+                out[#out + 1] = keyName .. ":" .. (d.name or d.id) .. "(" .. d.id .. ")"
+            end
+        end
+        if #out > 0 then print(p .. "페이지 -> " .. table.concat(out, ", ")) end
+    end
+end
+
+
+SLASH_ZZZSPELLCHECK1 = "/스킬확인"
+SlashCmdList["ZZZSPELLCHECK"] = function(arg)
+    arg = strtrim(arg or "")
+    if arg == "슬롯" then DumpPadSlots(); return end
+    if arg ~= "" then
+        local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(arg)
+        if info and info.spellID then ns.Print(info.name .. " ID: " .. info.spellID); return end
+        ShowSpellHelp("스킬을 찾을 수 없습니다: " .. arg); return
+    end
+    local cType, id1, _, id3, id4 = GetCursorInfo()
+    if cType == "spell" then ns.Print("집은 스킬 ID: " .. (id3 or id4 or id1)); return end
+    local name, id = GameTooltip and GameTooltip:IsShown() and GameTooltip.GetSpell and GameTooltip:GetSpell()
+    if id then ns.Print(tostring(name) .. " ID: " .. id); return end
+    ShowSpellHelp("감지된 스킬이 없습니다.")
+end
+
+
+-- =========================================================================
+-- Lua 오류창 표시/숨김 (/오류창 on / off)
+-- =========================================================================
+SLASH_ZZZLUAERROR1 = "/오류창"
+SLASH_ZZZLUAERROR2 = "/luaerror"
+SlashCmdList["ZZZLUAERROR"] = function(msg)
+    if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+    msg = strtrim(string.lower(msg or ""))
+
+    local nextVal
+    if msg == "on" or msg == "true" or msg == "1" or msg == "켜기" then
+        nextVal = "1"
+    elseif msg == "off" or msg == "false" or msg == "0" or msg == "끄기" then
+        nextVal = "0"
+    elseif msg == "" then
+        local cur = GetCVar("scriptErrors")
+        nextVal = (cur == "1") and "0" or "1"
+    else
+        ns.Print("사용법: |cffffff00/오류창|r (전환) 또는 |cffffff00/오류창 on(켜기)|r / |cffffff00/오류창 off(끄기)|r")
+        return
+    end
+
+    SetCVar("scriptErrors", nextVal)
+    if nextVal == "1" then
+        ns.Print("Lua 오류창 표시가 |cff00ff00활성화(ON)|r되었습니다.")
+    else
+        ns.Print("Lua 오류창 표시가 |cffff5555비활성화(OFF)|r되었습니다.")
+    end
+end
