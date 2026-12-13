@@ -22,3 +22,4 @@ JumpSound.lua
 ChatKeyword.lua
 TooltipVerdict.lua
 PlayerMemo.lua
+QuickMail.lua
