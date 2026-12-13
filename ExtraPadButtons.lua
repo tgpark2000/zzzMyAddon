@@ -390,16 +390,18 @@ local function CreateExtraSlot(index)
     btn.router = r
 
     local function PlayPressEffect()
-        btn:ClearAllPoints()
-        btn:SetPoint("BOTTOM", UIParent, "BOTTOM", baseX + 2, baseY - 2)
+        if not btn or not btn.icon then return end
+        btn.icon:ClearAllPoints()
+        btn.icon:SetPoint("TOPLEFT", 4, -4)
+        btn.icon:SetPoint("BOTTOMRIGHT", -4, 4)
         C_Timer.After(0.12, function()
-            if btn then
-                btn:ClearAllPoints()
-                btn:SetPoint("BOTTOM", UIParent, "BOTTOM", baseX, baseY)
+            if btn and btn.icon then
+                btn.icon:ClearAllPoints()
+                btn.icon:SetPoint("TOPLEFT", 2, -2)
+                btn.icon:SetPoint("BOTTOMRIGHT", -2, 2)
             end
         end)
     end
-
 
     local header = CreateFrame("Frame", nil, nil, "SecureHandlerBaseTemplate")
     r:SetScript("PreClick", function(_, _, down)
