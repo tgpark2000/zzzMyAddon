@@ -1,17 +1,26 @@
 local addonName, ns = ...
 
 local DEFAULT_KEYS = { "NUMPAD7", "NUMPAD1", "NUMPAD9", "NUMPAD3" }
+ns.DEFAULT_KEYS = DEFAULT_KEYS
+
 local POSITIONS = {
     { x = -175, y = 24 },
     { x = -175, y = -24 },
     { x = 175,  y = 24 },
     { x = 175,  y = -24 },
 }
-local SLOT_SCALE_PERCENT = 90 -- [조정 가능] 기본 크기(42px) 대비 비율 (%) : 예) 85 = 85%, 100 = 100%
+local SLOT_SCALE_PERCENT = 90 -- [조정 가능] 기본 크기(42px) 대비 비율 (%)
 
 local currentPage = 1
+local lockedPage = nil
+local lockStartTime = 0
+
 local buttons = {}
 local keyOwner = CreateFrame("Frame", "zzzExtraPadKeyOwner", UIParent)
+
+local function IsSecret(val)
+    return issecretvalue and issecretvalue(val)
+end
 
 local function InitDB()
     if type(zzzMyAddonExtraDB) ~= "table" then zzzMyAddonExtraDB = {} end
@@ -61,20 +70,25 @@ local function UpdateCooldown(btn)
     local s, dur, en = 0, 0, 0
     if t == "spell" then
         local info = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(targetId)
-        if info then s, dur, en = info.startTime, info.duration, info.isEnabled and 1 or 0
-        elseif GetSpellCooldown then s, dur, en = GetSpellCooldown(targetId) end
+        if info then
+            s, dur, en = info.startTime, info.duration, info.isEnabled
+        elseif GetSpellCooldown then
+            s, dur, en = GetSpellCooldown(targetId)
+        end
     elseif t == "item" then
         local fn = (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
         if fn then s, dur, en = fn(targetId) end
     end
 
-    if issecretvalue and (issecretvalue(s) or issecretvalue(dur)) then return end
-    if s and dur and dur > 0 and en == 1 then btn.cooldown:SetCooldown(s, dur); btn.cooldown:Show()
-    else btn.cooldown:Hide() end
+    if IsSecret(s) or IsSecret(dur) or IsSecret(en) then return end
+    local enabled = (en == 1 or en == true)
+    if s and dur and dur > 0 and enabled then
+        btn.cooldown:SetCooldown(s, dur)
+        btn.cooldown:Show()
+    else
+        btn.cooldown:Hide()
+    end
 end
-
-
-
 
 local function UpdateButtonUsability(btn)
     local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
@@ -83,7 +97,6 @@ local function UpdateButtonUsability(btn)
         return
     end
 
-    -- 일반 스킬이거나, 매크로일 경우 매크로가 현재 가리키는 주문(GetMacroSpell) 추출
     local spellRef = nil
     if data.type == "spell" then
         spellRef = data.name or data.id
@@ -97,7 +110,9 @@ local function UpdateButtonUsability(btn)
             inRange = C_Spell.IsSpellInRange(spellRef, "target")
         elseif IsSpellInRange then
             local r = IsSpellInRange(spellRef, "target")
-            if r == 1 then inRange = true elseif r == 0 then inRange = false end
+            if not IsSecret(r) then
+                if r == 1 then inRange = true elseif r == 0 then inRange = false end
+            end
         end
 
         local isUsable, notEnoughMana = true, false
@@ -107,11 +122,11 @@ local function UpdateButtonUsability(btn)
             isUsable, notEnoughMana = IsUsableSpell(spellRef)
         end
 
-        if issecretvalue and (issecretvalue(inRange) or issecretvalue(isUsable)) then
+        -- 파티/공격대 전투 중 Secret Value 반환 시 에러 방지
+        if IsSecret(inRange) or IsSecret(isUsable) or IsSecret(notEnoughMana) then
             btn.icon:SetVertexColor(1.0, 1.0, 1.0)
             return
         end
-
 
         if inRange == false or not isUsable then
             if notEnoughMana then
@@ -127,9 +142,86 @@ local function UpdateButtonUsability(btn)
     end
 end
 
+-- 재료가 0개일 때도 빨간색 '0'을 표시할 스킬 목록 (필요 시 스킬명 추가 가능)
+-- 스킬 ID(숫자)와 스킬 이름(문자열) 모두 인식 가능
+local REAGENT_SPELLS = {
+    -- 도적: 소멸 (1~2레벨), 실명
+    [1856] = true, [1857] = true, ["소멸"] = true,
+    [2094] = true, ["실명"] = true,
+    -- 기타 재료 스킬 (ID 또는 이름으로 자유롭게 추가)
+    ["영혼의 불꽃"] = true,
+    ["어둠의 저주"] = true,
+    ["기원의 촛불"] = true,
+    ["신비한 총명함"] = true,
+    ["야생의 선물"] = true,
+    ["환생"] = true,
+    ["윤회"] = true,
+}
 
 
--- 화면 아이콘, 매크로 이름, 쿨다운, 색상만 갱신 (전투 중에도 안전하게 100% 작동)
+local function UpdateButtonCount(btn)
+    if not btn.countText then return end
+    local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
+    if not data or not data.type or not data.id then
+        btn.countText:SetText("")
+        return
+    end
+
+    local count = nil
+    local spellName = nil
+
+    if data.type == "spell" then
+        spellName = data.name or GetSafeSpellInfo(data.id)
+        local ref = spellName or data.id
+        if C_Spell and C_Spell.GetSpellCastCount then
+            count = C_Spell.GetSpellCastCount(ref)
+        elseif GetSpellCount then
+            count = GetSpellCount(ref)
+        end
+    elseif data.type == "macro" then
+        local sp = GetMacroSpell and GetMacroSpell(data.id)
+        local _, link = GetMacroItem and GetMacroItem(data.id)
+        if sp then
+            spellName = GetSafeSpellInfo(sp) or sp
+            if C_Spell and C_Spell.GetSpellCastCount then
+                count = C_Spell.GetSpellCastCount(sp)
+            elseif GetSpellCount then
+                count = GetSpellCount(sp)
+            end
+        elseif link then
+            local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+            if fn then count = fn(link) end
+        end
+    elseif data.type == "item" then
+        local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+        if fn then count = fn(data.id) end
+    end
+
+    if IsSecret(count) then
+        btn.countText:SetText("")
+        return
+    end
+
+    if type(count) == "number" then
+        if count > 0 then
+            btn.countText:SetTextColor(1, 1, 1) -- 1개 이상일 때는 기본 흰색
+            if data.type == "item" then
+                btn.countText:SetText(count > 1 and tostring(count) or "")
+            else
+                btn.countText:SetText(tostring(count))
+            end
+        elseif (data.id and REAGENT_SPELLS[data.id]) or (spellName and REAGENT_SPELLS[spellName]) then
+            btn.countText:SetTextColor(1, 0.2, 0.2)
+            btn.countText:SetText("0")
+        else
+            btn.countText:SetText("")
+        end
+    else
+        btn.countText:SetText("")
+    end
+end
+
+
 local function UpdateButtonVisuals(btn)
     InitDB()
     local data = zzzMyAddonExtraDB.pages[currentPage][btn.slotIndex]
@@ -137,24 +229,27 @@ local function UpdateButtonVisuals(btn)
 
     if data and data.type and data.id then
         if data.type == "spell" then
-            local _, icon = GetSafeSpellInfo(data.id)
+            local sName, icon = GetSafeSpellInfo(data.id)
             btn.icon:SetTexture(icon)
+            if btn.macroName then btn.macroName:SetText(data.name or sName or "") end
         elseif data.type == "macro" then
             local mName, tex = GetMacroInfo(data.id)
             btn.icon:SetTexture(tex)
             if btn.macroName then btn.macroName:SetText(mName or "") end
         elseif data.type == "item" then
             local tex = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(data.id)) or (GetItemIcon and GetItemIcon(data.id))
+            local iName = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(data.id)) or (GetItemInfo and GetItemInfo(data.id))
             btn.icon:SetTexture(tex)
+            if btn.macroName then btn.macroName:SetText(iName or "") end
         end
     else
         btn.icon:SetTexture(nil)
     end
     UpdateCooldown(btn)
     UpdateButtonUsability(btn)
+    UpdateButtonCount(btn)
 end
 
--- 비전투 시점에 1~4페이지 모든 스킬을 버튼 보안 속성에 미리 세팅
 local function ApplyButton(btn)
     UpdateButtonVisuals(btn)
     if InCombatLockdown() or not btn.actions then return end
@@ -163,22 +258,26 @@ local function ApplyButton(btn)
     for p = 1, 4 do
         local a = btn.actions[p]
         local d = zzzMyAddonExtraDB.pages[p][slot]
-        a:SetAttribute("type", nil); a:SetAttribute("spell", nil)
-        a:SetAttribute("macro", nil); a:SetAttribute("item", nil)
+        a:SetAttribute("type", nil)
+        a:SetAttribute("spell", nil)
+        a:SetAttribute("macro", nil)
+        a:SetAttribute("item", nil)
         if d and d.type and d.id then
             a:SetAttribute("type", d.type)
-            if d.type == "spell" then a:SetAttribute("spell", d.name or GetSafeSpellInfo(d.id) or d.id)
-            elseif d.type == "macro" then a:SetAttribute("macro", d.id)
-            elseif d.type == "item" then a:SetAttribute("item", "item:" .. d.id) end
+            if d.type == "spell" then
+                a:SetAttribute("spell", d.name or GetSafeSpellInfo(d.id) or d.id)
+            elseif d.type == "macro" then
+                a:SetAttribute("macro", d.id)
+            elseif d.type == "item" then
+                a:SetAttribute("item", "item:" .. d.id)
+            end
         end
     end
 end
 
-
-
 local function HandleReceiveDrag(btn)
     if InCombatLockdown() then return end
-    local cType, id1, id2, id3, id4 = GetCursorInfo()
+    local cType, id1, _, id3, id4 = GetCursorInfo()
     if not cType then return end
 
     InitDB()
@@ -193,29 +292,13 @@ local function HandleReceiveDrag(btn)
         return
     end
     ClearCursor()
-    -- [핵심 수정] 등록 직후 클릭 이벤트가 겹쳐 스킬이 바로 시전되지 않도록 0.05초 뒤에 속성 적용
+    lockedPage = nil
     btn:SetAttribute("type", nil)
     C_Timer.After(0.05, function()
         if not InCombatLockdown() then
             ApplyButton(btn)
         end
     end)
-end
-
-local function ApplyKeyBindings()
-    if InCombatLockdown() then return end
-    ClearOverrideBindings(keyOwner)
-    if not (ns.IsGamepadActive and ns.IsGamepadActive()) then return end
-
-    local mods = { "", "SHIFT-", "CTRL-", "CTRL-SHIFT-", "SHIFT-CTRL-" }
-    for i = 1, 4 do
-        local key = zzzMyAddonExtraDB.keys[i]
-        if key and key ~= "" and buttons[i] then
-            for _, mod in ipairs(mods) do
-                SetOverrideBindingClick(keyOwner, true, mod .. key, buttons[i]:GetName(), "LeftButton")
-            end
-        end
-    end
 end
 
 local function ApplyKeyBindings()
@@ -237,19 +320,19 @@ local function ApplyKeyBindings()
     end
 end
 
-
-
 local container = CreateFrame("Frame", "zzzExtraPadContainer", UIParent)
 container:SetAllPoints(UIParent)
 container:SetFrameStrata("LOW")
 
 local function CreateExtraSlot(index)
     local pos = POSITIONS[index]
-    local btn = CreateFrame("Button", "zzzExtraPadButton" .. index, container, "SecureActionButtonTemplate,SecureHandlerStateTemplate,BackdropTemplate")
+    local btn = CreateFrame("Button", "zzzExtraPadButton" .. index, container, "SecureActionButtonTemplate,BackdropTemplate")
     local scale = (SLOT_SCALE_PERCENT or 100) / 100
+    local baseX = pos.x / scale
+    local baseY = (135 + pos.y) / scale
     btn:SetSize(42, 42)
     btn:SetScale(scale)
-    btn:SetPoint("BOTTOM", UIParent, "BOTTOM", pos.x / scale, (135 + pos.y) / scale)
+    btn:SetPoint("BOTTOM", UIParent, "BOTTOM", baseX, baseY)
     btn:EnableMouse(true)
     btn:RegisterForClicks("AnyDown", "AnyUp")
     btn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1.5 })
@@ -257,42 +340,67 @@ local function CreateExtraSlot(index)
     btn:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.9)
 
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
-    btn.icon:SetPoint("TOPLEFT", 2, -2); btn.icon:SetPoint("BOTTOMRIGHT", -2, 2); btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    btn.icon:SetPoint("TOPLEFT", 2, -2)
+    btn.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
     btn.cooldown = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
     btn.cooldown:SetAllPoints(btn.icon)
+
     btn.flash = btn:CreateTexture(nil, "OVERLAY")
-    btn.flash:SetAllPoints(btn.icon); btn.flash:SetColorTexture(1, 1, 1, 0.65); btn.flash:Hide()
+    btn.flash:SetAllPoints(btn.icon)
+    btn.flash:SetColorTexture(1, 1, 1, 0.65)
+    btn.flash:Hide()
+
     btn.macroName = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
-    btn.macroName:SetPoint("BOTTOMLEFT", 2, 2)
-    btn.macroName:SetPoint("BOTTOMRIGHT", -2, 2)
+    btn.macroName:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", -40, 0)
+    btn.macroName:SetPoint("TOPRIGHT", btn, "BOTTOMRIGHT", 40, 0)
     btn.macroName:SetJustifyH("CENTER")
     btn.macroName:SetWordWrap(false)
+    btn.macroName:SetMaxLines(1)
+    btn.countText = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    btn.countText:SetPoint("BOTTOMRIGHT", -2, 2)
+    btn.countText:SetJustifyH("RIGHT")
     btn.slotIndex = index
 
     btn.actions = {}
     for p = 1, 4 do
-        local a = CreateFrame("Button", "zzzExtraPadAction" .. index .. "_P" .. p, nil, "SecureActionButtonTemplate")
+        local a = CreateFrame("Button", "zzzExtraPadAction" .. index .. "_P" .. p, UIParent, "SecureActionButtonTemplate")
         a:RegisterForClicks("AnyDown", "AnyUp")
         a:SetAttribute("useOnKeyDown", false)
         a:Hide()
         btn.actions[p] = a
     end
 
-    local r = CreateFrame("Button", "zzzExtraPadRoute" .. index, nil, "SecureActionButtonTemplate")
+    local r = CreateFrame("Button", "zzzExtraPadRoute" .. index, UIParent, "SecureActionButtonTemplate")
     r:RegisterForClicks("AnyDown", "AnyUp")
     r:SetAttribute("useOnKeyDown", true)
     r:SetAttribute("type", "click")
-    for p = 1, 4 do r:SetAttribute("*clickbutton-geb" .. p, btn.actions[p]) end
+    for p = 1, 4 do
+        r:SetAttribute("*clickbutton-geb" .. p, btn.actions[p])
+    end
     r:Hide()
     btn.router = r
+
+    local function PlayPressEffect()
+        btn:ClearAllPoints()
+        btn:SetPoint("BOTTOM", UIParent, "BOTTOM", baseX + 2, baseY - 2)
+        C_Timer.After(0.12, function()
+            if btn then
+                btn:ClearAllPoints()
+                btn:SetPoint("BOTTOM", UIParent, "BOTTOM", baseX, baseY)
+            end
+        end)
+    end
+
 
     local header = CreateFrame("Frame", nil, nil, "SecureHandlerBaseTemplate")
     r:SetScript("PreClick", function(_, _, down)
         if down ~= false then
-            btn.flash:Show()
-            C_Timer.After(0.15, function() btn.flash:Hide() end)
+            PlayPressEffect()
         end
     end)
+
     SecureHandlerWrapScript(r, "OnClick", header, [[
         if not down then return false end
         local state = GetGamePadState()
@@ -304,27 +412,20 @@ local function CreateExtraSlot(index)
         return "geb" .. page
     ]])
 
-    btn:SetScript("PreClick", function(self)
-        if GetCursorInfo() then HandleReceiveDrag(self) end
-    end)
-
-
     btn:SetScript("PreClick", function(self, _, down)
-        if GetCursorInfo() then HandleReceiveDrag(self) return end
+        if GetCursorInfo() then
+            HandleReceiveDrag(self)
+            return
+        end
         if down then
-            self.flash:Show()
-            C_Timer.After(0.15, function() self.flash:Hide() end)
-            C_Timer.After(0.2, function()
-                if not InCombatLockdown() then
-                    self:SetAttribute("pressCount", 0)
-                end
-            end)
+            PlayPressEffect()
         end
     end)
 
     btn:HookScript("OnMouseUp", function(self, mb)
         if mb == "RightButton" and IsShiftKeyDown() and not InCombatLockdown() then
-            zzzMyAddonExtraDB.pages[currentPage][index] = {}; ApplyButton(self)
+            zzzMyAddonExtraDB.pages[currentPage][index] = {}
+            ApplyButton(self)
         end
     end)
     return btn
@@ -338,8 +439,12 @@ local function ShowSlotTooltip(btn)
         if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
         return
     end
-    if GameTooltip_SetDefaultAnchor then GameTooltip_SetDefaultAnchor(GameTooltip, btn)
-    else GameTooltip:SetOwner(btn, "ANCHOR_NONE"); GameTooltip:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -13, 130) end
+    if GameTooltip_SetDefaultAnchor then
+        GameTooltip_SetDefaultAnchor(GameTooltip, btn)
+    else
+        GameTooltip:SetOwner(btn, "ANCHOR_NONE")
+        GameTooltip:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -13, 130)
+    end
 
     if data.type == "spell" then
         if GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(data.id)
@@ -358,18 +463,37 @@ local function ShowSlotTooltip(btn)
 end
 
 local ev = CreateFrame("Frame")
-ev:RegisterEvent("PLAYER_LOGIN"); ev:RegisterEvent("PLAYER_REGEN_ENABLED"); ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        InitDB(); for i = 1, 4 do buttons[i] = CreateExtraSlot(i); ApplyButton(buttons[i]) end; ApplyKeyBindings()
+        InitDB()
+        for i = 1, 4 do
+            buttons[i] = CreateExtraSlot(i)
+            ApplyButton(buttons[i])
+        end
+        ApplyKeyBindings()
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        for i = 1, 4 do if buttons[i] then UpdateCooldown(buttons[i]) end end
+        for i = 1, 4 do
+            if buttons[i] then UpdateCooldown(buttons[i]) end
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        for i = 1, 4 do
+            if buttons[i] then UpdateButtonCount(buttons[i]) end
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        for i = 1, 4 do if buttons[i] then ApplyButton(buttons[i]) end end; ApplyKeyBindings()
+        for i = 1, 4 do
+            if buttons[i] then ApplyButton(buttons[i]) end
+        end
+        ApplyKeyBindings()
     end
 end)
 
-ev:SetScript("OnUpdate", function()
+
+local elapsedAcc = 0
+ev:SetScript("OnUpdate", function(_, elapsed)
     local inCombat = InCombatLockdown()
 
     -- 1) 비전투 상태일 때만 컨테이너 표시/숨김 제어
@@ -386,17 +510,34 @@ ev:SetScript("OnUpdate", function()
         end
     end
 
-    -- 2) LT / RT / LT+RT 트리거 상태 감지 및 화면 아이콘 실시간 전환 (전투 중에도 즉시 반영)
+    -- 2) LT / RT / LT+RT 트리거 상태 감지 및 화면 아이콘 실시간 전환
     local lt = (IsKeyDown and IsKeyDown("PADLTRIGGER")) or IsShiftKeyDown()
     local rt = (IsKeyDown and IsKeyDown("PADRTRIGGER")) or IsControlKeyDown()
-    local newPage = (lt and rt and 4) or (lt and 2) or (rt and 3) or 1
+    local rawPage = (lt and rt and 4) or (lt and 2) or (rt and 3) or 1
+    local hasCursor = (not inCombat) and (GetCursorInfo() ~= nil)
+
+    if hasCursor then
+        if not lockedPage and rawPage > 1 then
+            lockedPage = rawPage
+            lockStartTime = GetTime()
+        elseif lockedPage and (GetTime() - lockStartTime) > 15 then
+            lockedPage = nil
+        end
+    else
+        lockedPage = nil
+    end
+
+    local newPage = lockedPage or rawPage
     local pageChanged = (newPage ~= currentPage)
     if pageChanged then
         currentPage = newPage
-        for i = 1, 4 do if buttons[i] then UpdateButtonVisuals(buttons[i]) end end
+        for i = 1, 4 do
+            if buttons[i] then UpdateButtonVisuals(buttons[i]) end
+        end
     end
 
-    -- 3) 마우스 오버 툴팁은 비전투 상태에서만 안전하게 표시 (전투 중 Taint 오류 방지)
+
+    -- 3) 마우스 오버 툴팁은 비전투 상태에서만 안전하게 표시
     if not inCombat then
         local currentHover = nil
         if container:IsShown() then
@@ -410,9 +551,14 @@ ev:SetScript("OnUpdate", function()
         end
     end
 
-    -- 4) 사용 가능 여부(붉은색/파란색) 표시 (텍스처 색상 변경은 전투 중에도 안전)
-    if container:IsShown() then
-        for i = 1, 4 do if buttons[i] then UpdateButtonUsability(buttons[i]) end end
+    -- 4) 사용 가능 여부(붉은색/파란색) 표시는 0.05초 주기로 최적화
+    elapsedAcc = elapsedAcc + elapsed
+    if elapsedAcc >= 0.05 then
+        elapsedAcc = 0
+        if container:IsShown() then
+            for i = 1, 4 do
+                if buttons[i] then UpdateButtonUsability(buttons[i]) end
+            end
+        end
     end
 end)
-
