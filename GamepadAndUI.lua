@@ -42,6 +42,32 @@ local function GetUnitHealthBar(unit)
     end
 end
 
+local function GetUnitManaBar(unit)
+    if unit == "player" then
+        if PlayerFrame and PlayerFrame.PlayerFrameContent
+           and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain
+           and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.ManaBarArea then
+            return PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.ManaBarArea.ManaBar
+        end
+        return PlayerFrameManaBar
+    elseif unit == "target" then
+        if TargetFrame and TargetFrame.TargetFrameContent
+           and TargetFrame.TargetFrameContent.TargetFrameContentMain
+           and TargetFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea then
+            return TargetFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea.ManaBar
+        end
+        return TargetFrameManaBar
+    elseif unit == "focus" then
+        if FocusFrame and FocusFrame.TargetFrameContent
+           and FocusFrame.TargetFrameContent.TargetFrameContentMain
+           and FocusFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea then
+            return FocusFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea.ManaBar
+        end
+        return FocusFrameManaBar
+    end
+end
+
+
 local function GetUnitNameBackground(unit)
     if unit == "target" then
         if TargetFrame and TargetFrame.TargetFrameContent
@@ -59,6 +85,50 @@ local function GetUnitNameBackground(unit)
         return FocusFrameNameBackground
     end
 end
+
+local function GetUnitManaBar(unit)
+    if unit == "player" then
+        if PlayerFrame and PlayerFrame.PlayerFrameContent
+           and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain
+           and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.ManaBarArea then
+            return PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.ManaBarArea.ManaBar
+        end
+        return PlayerFrameManaBar
+    elseif unit == "target" then
+        if TargetFrame and TargetFrame.TargetFrameContent
+           and TargetFrame.TargetFrameContent.TargetFrameContentMain
+           and TargetFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea then
+            return TargetFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea.ManaBar
+        end
+        return TargetFrameManaBar
+    elseif unit == "focus" then
+        if FocusFrame and FocusFrame.TargetFrameContent
+           and FocusFrame.TargetFrameContent.TargetFrameContentMain
+           and FocusFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea then
+            return FocusFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea.ManaBar
+        end
+        return FocusFrameManaBar
+    end
+end
+
+local manaBarBgPool = {}
+local function EnsureManaBarBackground(unit)
+    local hp = GetUnitHealthBar(unit)
+    if not hp then return end
+
+    local bg = manaBarBgPool[unit]
+    if not bg then
+        -- 마나바(StatusBar)보다는 아래, 프레임 반투명 배경보다는 위에 오도록 BACKGROUND 레이어 사용
+        bg = hp:GetParent():CreateTexture(nil, "BACKGROUND", nil, 1)
+        bg:SetPoint("TOPLEFT", hp, "BOTTOMLEFT", 3, 0)
+        bg:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT", -2, 0)
+        bg:SetHeight(8)
+        manaBarBgPool[unit] = bg
+    end
+    bg:SetColorTexture(0.02, 0.02, 0.02, 0.50)
+    bg:Show()
+end
+
 
 -- 2-1. 플레이어 최대 기력/분노/마나 눈금선
 local playerPowerTicks = {}
@@ -461,6 +531,9 @@ f:SetScript("OnEvent", function(_, event, arg1)
             UpdateUnitHealthColor("target")
             UpdateNameBackgroundColor("focus")
             UpdateUnitHealthColor("focus")
+            EnsureManaBarBackground("player")
+            EnsureManaBarBackground("target")
+            EnsureManaBarBackground("focus")
 
             local fullName = GetUnitName("player", false)
             if not fullName or not zzzMyAddonDB then return end
@@ -493,6 +566,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
         UpdateUnitHealthTicks("target")
         UpdateNameBackgroundColor("target")
         UpdateUnitHealthColor("target")
+        EnsureManaBarBackground("target")
         return
     end
 
@@ -500,6 +574,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
         UpdateUnitHealthTicks("focus")
         UpdateNameBackgroundColor("focus")
         UpdateUnitHealthColor("focus")
+        EnsureManaBarBackground("focus")
         return
     end
 
@@ -680,3 +755,29 @@ if TaxiFrame then
     end)
 end
 
+-- ==========================================
+-- 6. 은행 창 오픈 시 패드 커서가 X버튼/검색창을 건너뛰고 정리 버튼으로 이동
+-- ==========================================
+if BankFrame then
+    BankFrame:HookScript("OnShow", function()
+        if not (ns.IsGamepadActive and ns.IsGamepadActive()) or InCombatLockdown() then return end
+
+        local xBtn = BankFrame.CloseButton or BankCloseButton
+        local searchBox = BankItemSearchBox or (BankFrame and BankFrame.SearchBox)
+
+        local hideX = xBtn and xBtn:IsShown()
+        local hideSearch = searchBox and searchBox:IsShown()
+
+        if hideX then xBtn:Hide() end
+        if hideSearch then searchBox:Hide() end
+
+        if hideX or hideSearch then
+            C_Timer.After(0.25, function()
+                if BankFrame and BankFrame:IsShown() then
+                    if hideX and xBtn then xBtn:Show() end
+                    if hideSearch and searchBox then searchBox:Show() end
+                end
+            end)
+        end
+    end)
+end
