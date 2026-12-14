@@ -395,3 +395,23 @@ SlashCmdList["ZZZLUAERROR"] = function(msg)
         ns.Print("Lua 오류창 표시가 |cffff5555비활성화(OFF)|r되었습니다.")
     end
 end
+
+-- 한영 오타 UI 열기 단축 명령어 (/ㅡ, /ㄹ, /ㅂ)
+SLASH_ZZZMACROOPEN1 = "/ㅡ"
+SlashCmdList["ZZZMACROOPEN"] = function()
+    if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+    ShowMacroFrame()
+end
+
+SLASH_ZZZFRIENDOPEN1 = "/ㄹ"
+SlashCmdList["ZZZFRIENDOPEN"] = function()
+    if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+    ToggleFriendsFrame(1)
+end
+
+SLASH_ZZZQUESTOPEN1 = "/ㅂ"
+SlashCmdList["ZZZQUESTOPEN"] = function()
+    if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+    ToggleQuestLog()
+end
+
