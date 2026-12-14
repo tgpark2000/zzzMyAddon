@@ -805,3 +805,35 @@ if BankFrame then
         end
     end)
 end
+
+-- ==========================================
+-- 7. 퀘스트 창 우측 상단 Spoken 버튼 패드 포커스 차단 (패드 모드 시 숨김)
+-- ==========================================
+local function HideQuestFrameExtraButtons()
+    if not (ns.IsGamepadActive and ns.IsGamepadActive()) or InCombatLockdown() then return end
+    if not (QuestFrame and QuestFrame:IsShown()) then return end
+
+    for _, child in ipairs({ QuestFrame:GetChildren() }) do
+        if child:IsObjectType("Button") and not child:GetName() then
+            child:Hide()
+            if not child._zzzHideHooked then
+                child._zzzHideHooked = true
+                child:HookScript("OnShow", function(self)
+                    if ns.IsGamepadActive and ns.IsGamepadActive() and not InCombatLockdown() then
+                        self:Hide()
+                    end
+                end)
+            end
+        end
+    end
+end
+
+if QuestFrame then
+    QuestFrame:HookScript("OnShow", function()
+        C_Timer.After(0.05, HideQuestFrameExtraButtons)
+        C_Timer.After(0.2, HideQuestFrameExtraButtons)
+    end)
+    QuestFrame:HookScript("OnEvent", function()
+        C_Timer.After(0.05, HideQuestFrameExtraButtons)
+    end)
+end
