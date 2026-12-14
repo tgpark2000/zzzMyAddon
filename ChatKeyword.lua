@@ -18,7 +18,6 @@ local lastCleanupTime = 0
 
 chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _, _, arg8, arg9)
         if event == "ADDON_LOADED" and arg1 == addonName then
-        if type(sender) ~= "string" then return end
         zzzMyAddonCharDB = zzzMyAddonCharDB or {}
 
         -- 기존 전역 데이터가 있으면 첫 1회 자동 이관 후 캐릭터별 DB로 연결
@@ -48,6 +47,7 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
 
     local msg, sender = arg1, arg2
     if not msg or type(zzzMyAddon_ChatKeywords) ~= "table" then return end
+    if type(sender) ~= "string" then return end
 
     -- 본인이 보낸 채팅 무시
     local myName = UnitName("player")
@@ -222,6 +222,9 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
             return
         end
         zzzMyAddon_ChatCooldown = math.floor(sec)
+        if type(zzzMyAddonCharDB) == "table" then
+            zzzMyAddonCharDB.ChatCooldown = zzzMyAddon_ChatCooldown
+        end
         if zzzMyAddon_ChatCooldown == 0 then
             print("|cffff8800[zzzMyAddon]|r 중복 메시지 무시 기능이 |cffff5555해제(0초)|r 되었습니다.")
         else
