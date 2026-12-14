@@ -57,70 +57,34 @@ local function PrintMemoLine(index, name, data)
     DEFAULT_CHAT_FRAME:AddMessage(string.format(" |cffaaaaaa%d.|r %s |cffffffff%s|r : %s %s", index, icon, name, data.text, delBtn))
 end
 
--- 채팅창 출력 후킹 (아이콘 하이퍼링크 표시 - 조기 리턴 최적화)
-local function HookChatFrame(frame)
-    if not frame or frame.zzzMemoHooked then return end
-    local origAddMessage = frame.AddMessage
-    frame.AddMessage = function(self, text, ...)
-        if not InCombatLockdown() and type(text) == "string" then
-            local db = GetMemoDB()
-            -- DB가 비어 있거나 플레이어 링크(|Hplayer:)가 없는 메시지는 즉시 리턴
-            if next(db) ~= nil and text:find("|Hplayer:", 1, true) then
-                if not text:find("|Haddon:zzzMyAddonMemo:", 1, true) and not text:find("^|cffffd100%[메모%]|r") then
-                    text = text:gsub("(|Hplayer:([^|]+)|h.-|h)", function(fullLink, linkPayload)
-                        local exactAuthor = CleanAuthorName(linkPayload)
-                        local data = exactAuthor and db[exactAuthor]
-                        if data then
-                            local icon = GetTypeIcon(data.type)
-                            local memoLink = "|Haddon:zzzMyAddonMemo:" .. exactAuthor .. "|h" .. icon .. "|h"
-                            return fullLink .. memoLink
-                        end
-                        return fullLink
-                    end, 1)
-                end
-            end
+local function SafeChatAdd(cf, str, ...)
+    if not (issecretvalue and issecretvalue(str)) and not InCombatLockdown() and type(str) == "string" then
+        local db = GetMemoDB()
+        if next(db) and str:find("|Hplayer:", 1, true) and not str:find("zzzMyAddonMemo", 1, true) then
+            str = str:gsub("(|Hplayer:([^|]+)|h.-|h)", function(lnk, raw)
+                local who = CleanAuthorName(raw)
+                local d = who and db[who]
+                return d and (lnk .. "|Haddon:zzzMyAddonMemo:" .. who .. "|h" .. GetTypeIcon(d.type) .. "|h") or lnk
+            end, 1)
         end
-        return origAddMessage(self, text, ...)
     end
-    frame.zzzMemoHooked = true
+    return cf._baseAdd(cf, str, ...)
 end
 
-for i = 1, NUM_CHAT_WINDOWS do
-    HookChatFrame(_G["ChatFrame" .. i])
+for idx = 1, NUM_CHAT_WINDOWS do
+    local w = _G["ChatFrame" .. idx]
+    if w and not w._memoSafe then w._baseAdd, w.AddMessage, w._memoSafe = w.AddMessage, SafeChatAdd, true end
 end
+
 
 -- 아이콘 클릭(내용 조회) 및 [삭제] 클릭 처리
 EventRegistry:RegisterCallback("SetItemRef", function(_, link)
-    local prefix, addonName, actionOrPlayer, targetPlayer = strsplit(":", link, 4)
-    if prefix ~= "addon" and addonName == "zzzMyAddonMemo" then return end
-
-    local db = GetMemoDB()
-
-    if actionOrPlayer == "delete" and targetPlayer then
-        if db[targetPlayer] then
-            db[targetPlayer] = nil
-            PrintLocal("|cffff8888" .. targetPlayer .. "|r 메모가 삭제되었습니다.")
-        end
-        return
-    end
-
-    local player = actionOrPlayer
-    local data = player and db[player]
-    if data then
-        local color, label
-        if data.type == "good" then
-            color = "|cff00ff00"
-            label = "[긍정]"
-        elseif data.type == "bad" then
-            color = "|cffff4444"
-            label = "[부정]"
-        else
-            color = "|cffffd100"
-            label = "[일반]"
-        end
-        PrintLocal(color .. label .. " " .. player .. "|r : " .. data.text)
-    end
+    local prefix, addonName, arg1, arg2 = strsplit(":", tostring(link), 4)
+    if prefix ~= "addon" or addonName ~= "zzzMyAddonMemo" then return end
+    local who = (arg1 == "delete" and arg2) or arg1
+    if who and who ~= "" then OpenMemoEditor(who) end
 end)
+
 
 -- 검색 결과 임시 저장용 캐시
 local lastSearchResults = {}
@@ -260,78 +224,192 @@ local function HandleSearchCommand(mode, arg)
     end
 end
 
+local memoWin, OpenMemoEditor
+local memoTypeOpts = {
+    { key = "good", label = "|cff33ff33긍정|r" },
+    { key = "bad",  label = "|cffff3333부정|r" },
+    { key = "info", label = "|cff88ccff보통|r" },
+}
+
+local function BuildMemoUI()
+    if memoWin then return memoWin end
+    local f = CreateFrame("Frame", "zzzMemoEditUI", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(700, 380)  -- 전체 창 크기
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("DIALOG")
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    tinsert(UISpecialFrames, "zzzMemoEditUI")
+
+    local listBox = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    listBox:SetPoint("TOPLEFT", 12, -32)
+    listBox:SetPoint("BOTTOMLEFT", 12, 12)
+    listBox:SetWidth(248)
+    listBox:SetBackdrop({ bgFile = "Interface\\ChatFrame\\ChatFrameBackground", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    listBox:SetBackdropColor(0, 0, 0, 0.5)
+
+    local sf = CreateFrame("ScrollFrame", nil, listBox, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 6, -6)
+    sf:SetPoint("BOTTOMRIGHT", -26, 6)
+    local sc = CreateFrame("Frame", nil, sf)
+    sc:SetSize(212, 10)
+    sf:SetScrollChild(sc)
+    f.listParent, f.listRows = sc, {}
+    local dd = CreateFrame("Frame", "zzzMemoTypeDD", f, "UIDropDownMenuTemplate")
+    dd:SetPoint("TOPLEFT", listBox, "TOPRIGHT", -4, 0)
+    UIDropDownMenu_SetWidth(dd, 75)
+    f.dd = dd
+
+    local nameBox = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    nameBox:SetSize(300, 24)
+    nameBox:SetPoint("LEFT", dd, "RIGHT", -4, 2)
+    nameBox:SetAutoFocus(false)
+    nameBox:SetScript("OnEscapePressed", function() f:Hide() end)
+    f.nameBox = nameBox
+
+
+    local box = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", listBox, "TOPRIGHT", 10, -38)
+    box:SetPoint("BOTTOMRIGHT", -14, 42)
+    box:SetBackdrop({ bgFile = "Interface\\ChatFrame\\ChatFrameBackground", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    box:SetBackdropColor(0, 0, 0, 0.7)
+
+    local sf = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 8, -8)
+    sf:SetPoint("BOTTOMRIGHT", -28, 8)
+
+    local eb = CreateFrame("EditBox", nil, sf)
+    eb:SetMultiLine(true)
+    eb:SetFontObject("ChatFontNormal")
+    eb:SetWidth(385)
+    eb:SetAutoFocus(false)
+    eb:SetScript("OnEscapePressed", function() f:Hide() end)
+    eb:SetScript("OnTextChanged", function(self) sf:UpdateScrollChildRect() end)
+    eb:SetScript("OnCursorChanged", function(self, _, y, _, h)
+        local vs = sf:GetVerticalScroll()
+        local sh = sf:GetHeight()
+        if -y < vs then sf:SetVerticalScroll(-y)
+        elseif -y + h > vs + sh then sf:SetVerticalScroll(-y + h - sh) end
+    end)
+    sf:SetScrollChild(eb)
+    box:SetScript("OnMouseDown", function() eb:SetFocus() end)
+    f.eb = eb
+
+
+    local saveBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    saveBtn:SetSize(80, 24)
+    saveBtn:SetPoint("BOTTOMLEFT", listBox, "BOTTOMRIGHT", 12, 0)
+    saveBtn:SetText("저장")
+    f.saveBtn = saveBtn
+
+    local delBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    delBtn:SetSize(80, 24)
+    delBtn:SetPoint("BOTTOMRIGHT", -16, 12)
+    delBtn:SetText("삭제")
+    f.delBtn = delBtn
+
+    memoWin = f
+    return f
+end
+
+local function RefreshMemoList()
+    local f = BuildMemoUI()
+    local db = GetMemoDB()
+    local names = {}
+    for k in pairs(db) do table.insert(names, k) end
+    table.sort(names)
+
+    for _, row in ipairs(f.listRows) do row:Hide() end
+    for i, who in ipairs(names) do
+        local row = f.listRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, f.listParent)
+            row:SetSize(212, 22)
+            row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
+            row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+            row.txt = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            row.txt:SetPoint("LEFT", 4, 0)
+            row.txt:SetPoint("RIGHT", -4, 0)
+            row.txt:SetJustifyH("LEFT")
+            f.listRows[i] = row
+        end
+        row.txt:SetText(GetTypeIcon(db[who].type) .. " |cffffffff" .. who .. "|r")
+        row:SetScript("OnClick", function() OpenMemoEditor(who) end)
+        row:Show()
+    end
+    f.listParent:SetHeight(math.max(10, #names * 24))
+end
+
+OpenMemoEditor = function(rawTarget)
+    local f = BuildMemoUI()
+    RefreshMemoList()
+    local db = GetMemoDB()
+    local who = rawTarget and CleanAuthorName(rawTarget) or ""
+    if who == "" then
+        local firstKey
+        for k in pairs(db) do if not firstKey or k < firstKey then firstKey = k end end
+        who = firstKey or ""
+    end
+
+    local cur = (who ~= "") and db[who] or nil
+    f.curWho = who
+    f.curType = (cur and cur.type) or "bad"
+    f.nameBox:SetText(who)
+    f.eb:SetText((cur and cur.text) or "")
+    f.saveBtn:Enable()
+    f.delBtn:SetEnabled(cur ~= nil)
+
+    UIDropDownMenu_Initialize(f.dd, function(_, lv)
+        for _, opt in ipairs(memoTypeOpts) do
+            local info = UIDropDownMenu_CreateInfo()
+            info.text, info.value = opt.label, opt.key
+            info.checked = (f.curType == opt.key)
+            info.func = function(btn)
+                f.curType = btn.value
+                UIDropDownMenu_SetSelectedValue(f.dd, btn.value)
+            end
+            UIDropDownMenu_AddButton(info, lv)
+        end
+    end)
+    UIDropDownMenu_SetSelectedValue(f.dd, f.curType)
+
+    f.saveBtn:SetScript("OnClick", function()
+        local target = CleanAuthorName(f.nameBox:GetText() or "")
+        local msg = strtrim(f.eb:GetText() or "")
+        if not target or target == "" then PrintLocal("이름을 입력해 주세요.") return end
+        if msg == "" then PrintLocal("내용을 입력해 주세요.") return end
+        db[target] = { type = f.curType, text = msg, updated = time() }
+        f.curWho = target
+        f.nameBox:SetText(target)
+        PrintLocal(string.format("%s |cffffffff%s|r 저장 완료", GetTypeIcon(f.curType), target))
+        RefreshMemoList()
+        f.delBtn:SetEnabled(true)
+    end)
+
+    f.delBtn:SetScript("OnClick", function()
+        if f.curWho == "" then return end
+        db[f.curWho] = nil
+        PrintLocal("|cffffffff" .. f.curWho .. "|r 삭제 완료")
+        OpenMemoEditor("")
+    end)
+    f:Show()
+end
+
+
+-- 통합 슬래시 명령어 (/메모)
 -- 통합 슬래시 명령어 (/메모)
 SLASH_ZZZMYADDONMEMO1 = "/메모"
 SLASH_ZZZMYADDONMEMO2 = "/memo"
 SlashCmdList["ZZZMYADDONMEMO"] = function(input)
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
-    local db = GetMemoDB()
     input = input:match("^%s*(.-)%s*$")
 
     if input == "" then
-        PrintLocal("등록: /메모 이름 성 [+ / - / :] 내용")
-        PrintLocal("목록: /메모 목록 (또는 /메모 목록 1-10)")
-        PrintLocal("검색: /메모 검색 | /메모 이름검색 | /메모 내용검색")
-        PrintLocal("삭제: /메모 이름 성 삭제")
-        return
+        PrintLocal("사용법: /메모 또는 /메모 이름 성")
     end
 
-    -- 1) '/메모 목록 ...' 분기
-    if input == "목록" or input:match("^목록%s+") then
-        local listArg = input:match("^목록%s*(.-)$")
-        HandleListCommand(listArg)
-        return
-    end
-
-    -- 2) '/메모 이름검색 ...' 분기
-    if input == "이름검색" or input:match("^이름검색%s+") then
-        local searchArg = input:match("^이름검색%s*(.-)$")
-        HandleSearchCommand("name", searchArg)
-        return
-    end
-
-    -- 3) '/메모 내용검색 ...' 분기
-    if input == "내용검색" or input:match("^내용검색%s+") then
-        local searchArg = input:match("^내용검색%s*(.-)$")
-        HandleSearchCommand("text", searchArg)
-        return
-    end
-
-    -- 4) '/메모 검색 ...' 분기
-    if input == "검색" or input:match("^검색%s+") then
-        local searchArg = input:match("^검색%s*(.-)$")
-        HandleSearchCommand("all", searchArg)
-        return
-    end
-
-    -- 5) '/메모 이름 성 삭제' 분기
-    local delName = input:match("^(.-)%s+삭제$")
-    if delName then
-        local name = CleanAuthorName(delName)
-        if name then
-            db[name] = nil
-            PrintLocal(name .. " 메모가 삭제되었습니다.")
-        end
-        return
-    end
-
-    -- 6) 등록/수정 처리
-    local rawName, sign, text = input:match("^(.-)%s*([%+%-:])%s*(.-)$")
-    local name = CleanAuthorName(rawName)
-
-    if not name or name == "" or not text or text == "" then
-        PrintLocal("형식 오류! 이름 뒤에 +, -, : 중 하나를 붙여주세요.")
-        return
-    end
-
-    if sign == "+" then
-        db[name] = { type = "good", text = text }
-        PrintLocal("|cff00ff00[긍정 등록]|r " .. name .. " : " .. text)
-    elseif sign == "-" then
-        db[name] = { type = "bad", text = text }
-        PrintLocal("|cffff4444[부정 등록]|r " .. name .. " : " .. text)
-    else
-        db[name] = { type = "normal", text = text }
-        PrintLocal("|cffffd100[일반 등록]|r " .. name .. " : " .. text)
-    end
+    OpenMemoEditor(input)
 end
