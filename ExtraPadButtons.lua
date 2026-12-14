@@ -108,6 +108,21 @@ local function UpdateButtonUsability(btn)
         spellRef = data.name or data.id
     elseif data.type == "macro" and GetMacroSpell then
         spellRef = GetMacroSpell(data.id)
+        local _, tex = GetMacroInfo(data.id)
+        if spellRef then
+            local _, spIcon = GetSafeSpellInfo(spellRef)
+            tex = spIcon or tex
+        else
+            local _, link = GetMacroItem and GetMacroItem(data.id)
+            if link then
+                local itemIcon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(link)) or (GetItemIcon and GetItemIcon(link))
+                tex = itemIcon or tex
+            end
+        end
+        if tex and btn.icon:GetTexture() ~= tex then
+            btn.icon:SetTexture(tex)
+            UpdateCooldown(btn)
+        end
     end
 
     if spellRef then
@@ -240,6 +255,15 @@ local function UpdateButtonVisuals(btn)
             if btn.macroName then btn.macroName:SetText(data.name or sName or "") end
         elseif data.type == "macro" then
             local mName, tex = GetMacroInfo(data.id)
+            local sp = GetMacroSpell and GetMacroSpell(data.id)
+            local _, link = GetMacroItem and GetMacroItem(data.id)
+            if sp then
+                local _, spIcon = GetSafeSpellInfo(sp)
+                tex = spIcon or tex
+            elseif link then
+                local itemIcon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(link)) or (GetItemIcon and GetItemIcon(link))
+                tex = itemIcon or tex
+            end
             btn.icon:SetTexture(tex)
             if btn.macroName then btn.macroName:SetText(mName or "") end
         elseif data.type == "item" then
@@ -361,6 +385,17 @@ local function ApplyKeyBindings()
     end
 end
 
+local tipBox = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+tipBox:SetSize(410, 26)
+tipBox:SetFrameStrata("TOOLTIP")
+tipBox:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+tipBox:SetBackdropColor(0.05, 0.05, 0.05, 0.9)
+tipBox:Hide()
+
+tipBox.txt = tipBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+tipBox.txt:SetPoint("CENTER")
+tipBox.txt:SetText("1.5초간 마우스 우클릭 상태를 유지하면 해당 등록한 스킬은 해제됩니다.")
+
 local container = CreateFrame("Frame", "zzzExtraPadContainer", UIParent)
 container:SetAllPoints(UIParent)
 container:SetFrameStrata("LOW")
@@ -476,13 +511,48 @@ local function CreateExtraSlot(index)
         if down then PlayPressEffect() end
     end)
 
+    local holdToken = 0
+
+    local holdToken = 0
+    btn:HookScript("OnMouseDown", function(self, mb)
+        if not (mb and mb:find("RightButton")) or InCombatLockdown() then return end
+        local targetPage = currentPage
+        local slotData = GetActivePages()[targetPage][index]
+        if not slotData or not slotData.type then return end
+
+
+        holdToken = holdToken + 1
+        local myToken = holdToken
+        self:SetBackdropBorderColor(1, 0.2, 0.2, 1)
+        tipBox:SetPoint("BOTTOM", self, "TOP", 0, 8)
+        tipBox:Show()
+        C_Timer.After(1.5, function()
+            if holdToken == myToken and IsMouseButtonDown("RightButton") and not InCombatLockdown() then
+                GetActivePages()[targetPage][index] = {}
+                ApplyButton(self)
+                self:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.9)
+                tipBox:Hide()
+            end
+        end)
+    end)
 
     btn:HookScript("OnMouseUp", function(self, mb)
-        if mb == "RightButton" and IsShiftKeyDown() and not InCombatLockdown() then
-            GetActivePages()[currentPage][index] = {}
-            ApplyButton(self)
+        if mb and mb:find("RightButton") then
+            holdToken = holdToken + 1
+            self:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.9)
+            tipBox:Hide()
         end
     end)
+
+    btn:HookScript("OnLeave", function(self)
+        if not IsMouseButtonDown("RightButton") then
+            holdToken = holdToken + 1
+            self:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.9)
+        end
+    end)
+
+
+
     return btn
 end
 
