@@ -75,19 +75,15 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
     end
 
     -- 3. 도배 방지 체크
-    local cooldown = type(zzzMyAddon_ChatCooldown) == "number" and zzzMyAddon_ChatCooldown or DEFAULT_COOLDOWN
-    local shortSender = sender and Ambiguate(sender, "short") or "알수없음"
-    local normalizedMsg = strtrim(msg)
-    local historyKey = shortSender .. "::" .. normalizedMsg
-    local now = GetTime()
-
-    local lastSeenTime = recentAlertHistory[historyKey]
-    if cooldown > 0 and lastSeenTime and (now - lastSeenTime) < cooldown then
-        recentAlertHistory[historyKey] = now
+    local cd = tonumber(zzzMyAddon_ChatCooldown) or DEFAULT_COOLDOWN
+    local who = sender and Ambiguate(sender, "short") or "알수없음"
+    local t = GetTime()
+    if cd > 0 and recentAlertHistory[who] and (t - recentAlertHistory[who]) < cd then
+        recentAlertHistory[who] = t
         return
     end
+    recentAlertHistory[who] = t
 
-    recentAlertHistory[historyKey] = now
 
     -- 주기적 청소
     if (now - lastCleanupTime) >= CLEANUP_INTERVAL then
