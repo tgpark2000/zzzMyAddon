@@ -89,31 +89,6 @@ local function GetUnitNameBackground(unit)
     end
 end
 
-local function GetUnitManaBar(unit)
-    if unit == "player" then
-        if PlayerFrame and PlayerFrame.PlayerFrameContent
-           and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain
-           and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.ManaBarArea then
-            return PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.ManaBarArea.ManaBar
-        end
-        return PlayerFrameManaBar
-    elseif unit == "target" then
-        if TargetFrame and TargetFrame.TargetFrameContent
-           and TargetFrame.TargetFrameContent.TargetFrameContentMain
-           and TargetFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea then
-            return TargetFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea.ManaBar
-        end
-        return TargetFrameManaBar
-    elseif unit == "focus" then
-        if FocusFrame and FocusFrame.TargetFrameContent
-           and FocusFrame.TargetFrameContent.TargetFrameContentMain
-           and FocusFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea then
-            return FocusFrame.TargetFrameContent.TargetFrameContentMain.ManaBarArea.ManaBar
-        end
-        return FocusFrameManaBar
-    end
-end
-
 local manaBarBgPool = {}
 local function EnsureManaBarBackground(unit)
     local hp = GetUnitHealthBar(unit)
@@ -460,39 +435,6 @@ local function ShowPadPopup(mode)
         SetOverrideBindingClick(popBox, true, CANCEL_KEY_2, "zzzMyAddonReloadNoBtn")
     end
     popBox:Show()
-end
-
-local reloadPopupFrame = nil
-local function ShowCustomReloadPopup(targetMode)
-    if not reloadPopupFrame then
-        local p = CreateFrame("Frame", "zzzMyAddonReloadPopup", UIParent, "BackdropTemplate")
-        p:SetSize(320, 120)
-        p:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-        p:SetFrameStrata("DIALOG")
-        p:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = { left = 8, right = 8, top = 8, bottom = 8 } })
-        p.msg = p:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        p.msg:SetPoint("TOP", 0, -22)
-        p.msg:SetText("설정된 조작 모드로 전환하려면\nUI 리로드가 필요합니다.")
-
-        local yesBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-        yesBtn:SetSize(110, 28)
-        yesBtn:SetPoint("BOTTOMLEFT", 35, 18)
-        yesBtn:SetText("예 (리로드)")
-        yesBtn:SetScript("OnClick", function()
-            p:Hide()
-            if p.targetMode ~= nil then ApplyPadSetting(p.targetMode, true) end
-        end)
-
-        local noBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-        noBtn:SetSize(110, 28)
-        noBtn:SetPoint("BOTTOMRIGHT", -35, 18)
-        noBtn:SetText("나중에")
-        noBtn:SetScript("OnClick", function() p:Hide() end)
-
-        reloadPopupFrame = p
-    end
-    reloadPopupFrame.targetMode = targetMode
-    reloadPopupFrame:Show()
 end
 
 StaticPopupDialogs["ZZZMYADDON_NEW_CHAR_PROMPT"] = {
