@@ -86,13 +86,11 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
 
 
     -- 주기적 청소
-    if (now - lastCleanupTime) >= CLEANUP_INTERVAL then
-        lastCleanupTime = now
-        local expireThreshold = cooldown + 300
-        for k, timestamp in pairs(recentAlertHistory) do
-            if (now - timestamp) > expireThreshold then
-                recentAlertHistory[k] = nil
-            end
+    if (t - lastCleanupTime) >= CLEANUP_INTERVAL then
+        lastCleanupTime = t
+        local limit = cd + 300
+        for k, stamp in pairs(recentAlertHistory) do
+            if (t - stamp) > limit then recentAlertHistory[k] = nil end
         end
     end
 
@@ -109,7 +107,7 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
     -- 5. 알림 실행
     PlaySound(8959, "Master")
 
-    local warningText = "|cff00ff00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. shortSender .. "] " .. msg
+    local warningText = "|cff00ff00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. who .. "] " .. msg
     local warningColor = ChatTypeInfo["RAID_WARNING"] or { r = 1.0, g = 0.28, b = 0.04 }
     
     -- 전투 중 중앙 경고창 호출 시 간헐적 UI 오염 방지
@@ -117,7 +115,7 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
         RaidNotice_AddMessage(RaidWarningFrame, warningText, warningColor)
     end
 
-    print("|cffffcc00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. shortSender .. "]: " .. msg)
+    print("|cffffcc00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. who .. "]: " .. msg)
 end)
 
 -- =========================================================================
