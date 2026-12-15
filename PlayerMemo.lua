@@ -1,4 +1,5 @@
 local ADDON_NAME, ns = ...
+local memoWin, OpenMemoEditor
 
 local function GetMemoDB()
     zzzMyAddonDB = zzzMyAddonDB or {}
@@ -224,7 +225,6 @@ local function HandleSearchCommand(mode, arg)
     end
 end
 
-local memoWin, OpenMemoEditor
 local memoTypeOpts = {
     { key = "good", label = "|cff33ff33긍정|r" },
     { key = "bad",  label = "|cffff3333부정|r" },
