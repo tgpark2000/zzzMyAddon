@@ -13,6 +13,7 @@ Core.lua
 # 2. UI 및 패드 최적화
 GamepadAndUI.lua
 ExtraPadButtons.lua
+BagCorner.lua
 MapPin.lua
 
 # 3. 자동화 및 편의 기능

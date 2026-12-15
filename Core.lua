@@ -102,6 +102,7 @@ local function DoSortBags()
     end)
     return true
 end
+ns.DoSortBags = DoSortBags
 
 -- /가방정리 또는 /sortbags 명령어 처리
 SLASH_MYSORTBAGS1 = "/sortbags"
@@ -192,37 +193,21 @@ SlashCmdList["MYSORTBAGS"] = function(input)
 end
 
 -- 비전투 중 가방을 열 때 자동 정리 트리거
-local function TriggerAutoSortOnOpen()
+local function TriggerAutoSortOnOpen(forceCheck)
+    if InCombatLockdown() or isAutoSorting then return end
+    if not forceCheck and not needsBagSort then return end
+
     local threshold = GetSortThreshold()
-    if threshold < 0 or not needsBagSort or InCombatLockdown() then return end
+    if threshold < 0 then return end
 
-    -- 상인, 우편함, 경매장, 은행, 거래창 등이 열려있을 때는 오클릭 방지를 위해 생략
-    if (MerchantFrame and MerchantFrame:IsShown())
-        or (MailFrame and MailFrame:IsShown())
-        or (AuctionFrame and AuctionFrame:IsShown())
-        or (BankFrame and BankFrame:IsShown())
-        or (TradeFrame and TradeFrame:IsShown()) then
-        return
+    -- 재료 가방 및 특수 가방을 제외한 순수 일반 가방(0~4번) 기준으로만 계산
+    local freePercent, _, totalSlots = GetNormalBagStats()
+    if totalSlots > 0 and freePercent <= threshold then
+        DoSortBags()
     end
-
-    -- 일반 가방 빈 칸 비율이 설정된 기준(%) 이하일 때만 진행
-    local curRatio = GetNormalBagStats()
-    if curRatio > threshold then
-        return
-    end
-
-    C_Timer.After(0.15, function()
-        if needsBagSort and not InCombatLockdown() and (
-            (ContainerFrame1 and ContainerFrame1:IsShown()) or
-            (ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsShown())
-        ) then
-            local latestRatio = GetNormalBagStats()
-            if latestRatio <= GetSortThreshold() then
-                DoSortBags()
-            end
-        end
-    end)
 end
+
+ns.TriggerAutoSortOnOpen = TriggerAutoSortOnOpen
 
 if ToggleAllBags then
     hooksecurefunc("ToggleAllBags", TriggerAutoSortOnOpen)
@@ -238,9 +223,6 @@ if ToggleBag then
     end)
 end
 
--- =========================================================================
--- 패드 모드 전용: GamepadBagBar 잠금/해제 (/가방잠금)
--- =========================================================================
 function ns.IsGamepadActive()
     if Settings and Settings.GetSetting then
         local opt = Settings.GetSetting("GAMEPAD_INTERFACE_TOGGLE")
@@ -252,62 +234,6 @@ function ns.IsGamepadActive()
     return GetCVarBool and GetCVarBool("GamePadEnable")
 end
 
-
-local isBagBarLocked = true
-
-local function SetBagBarHiddenKeepLayout(bar, locked)
-    if not bar or InCombatLockdown() then return end
-    bar:Show()
-    if locked then
-        bar:Hide()
-    else
-        bar:Show()
-    end
-end
-
-
-local function ApplyGamepadBagBarState()
-    if not (GamepadBagBar and ns.IsGamepadActive()) then return end
-    SetBagBarHiddenKeepLayout(GamepadBagBar, isBagBarLocked)
-end
-
-local function InitGamepadBagBarBlocker()
-    if not ns.IsGamepadActive() then return end
-    if GamepadBagBar and not GamepadBagBar.zzzHooked then
-        GamepadBagBar.zzzHooked = true
-        GamepadBagBar:HookScript("OnShow", function(self)
-            if isBagBarLocked and ns.IsGamepadActive() then
-                SetBagBarHiddenKeepLayout(self, true)
-            end
-        end)
-        ApplyGamepadBagBarState()
-    end
-end
-
-C_Timer.After(0.5, InitGamepadBagBarBlocker)
-if ContainerFrame_GenerateFrame then
-    hooksecurefunc("ContainerFrame_GenerateFrame", InitGamepadBagBarBlocker)
-end
-
-
-
-SLASH_ZZZBAGLOCK1 = "/가방잠금"
-SlashCmdList["ZZZBAGLOCK"] = function()
-    if ns.IsCombatBlocked() then return end
-    if not ns.IsGamepadActive() then
-        ns.Print("|cffff9900게임패드 모드가 비활성화되어 있어 작동하지 않습니다.|r")
-        return
-    end
-    isBagBarLocked = not isBagBarLocked
-    ApplyGamepadBagBarState()
-    if isBagBarLocked then
-        ns.Print("가방 아이콘 바를 |cffff5555숨김(잠금)|r 처리했습니다.")
-    else
-        ns.Print("가방 아이콘 바를 |cff00ff00표시(해제)|r했습니다. 가방 교체/열쇠 확인 후 다시 입력하세요.")
-    end
-end
-
-
 -- 빠른 리로드 명령어 (/리로드, /ㄹㄹㄷ)
 SLASH_MYRELOADUI1 = "/리로드"
 SLASH_MYRELOADUI2 = "/ㄹㄹㄷ"
@@ -315,6 +241,7 @@ SlashCmdList["MYRELOADUI"] = function()
     if ns.IsCombatBlocked() then return end
     ReloadUI()
 end
+
 
 -- =========================================================================
 -- 스킬 ID 및 이름 확인 (/스킬확인, /스킬id)
@@ -414,4 +341,3 @@ SlashCmdList["ZZZQUESTOPEN"] = function()
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
     ToggleQuestLog()
 end
-
