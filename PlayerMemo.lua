@@ -58,24 +58,31 @@ local function PrintMemoLine(index, name, data)
     DEFAULT_CHAT_FRAME:AddMessage(string.format(" |cffaaaaaa%d.|r %s |cffffffff%s|r : %s %s", index, icon, name, data.text, delBtn))
 end
 
-local function SafeChatAdd(cf, str, ...)
-    if not (issecretvalue and issecretvalue(str)) and not InCombatLockdown() and type(str) == "string" then
-        local db = GetMemoDB()
-        if next(db) and str:find("|Hplayer:", 1, true) and not str:find("zzzMyAddonMemo", 1, true) then
-            str = str:gsub("(|Hplayer:([^|]+)|h.-|h)", function(lnk, raw)
-                local who = CleanAuthorName(raw)
-                local d = who and db[who]
-                return d and (lnk .. "|Haddon:zzzMyAddonMemo:" .. who .. "|h" .. GetTypeIcon(d.type) .. "|h") or lnk
-            end, 1)
-        end
-    end
-    return cf._baseAdd(cf, str, ...)
+local CHAT_EVENTS = {
+    "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL",
+    "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
+    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
+    "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",
+}
+
+local function MemoChatFilter(_, _, msg, author, ...)
+    if issecretvalue and issecretvalue(msg) then return false end
+    local db = GetMemoDB()
+    if not next(db) or type(author) ~= "string" then return false end
+
+    local who = CleanAuthorName(author)
+    local d = who and db[who]
+    if not d then return false end
+
+    local iconTag = "|Haddon:zzzMyAddonMemo:" .. who .. "|h" .. GetTypeIcon(d.type) .. "|h"
+    return false, msg .. " " .. iconTag, author, ...
 end
 
-for idx = 1, NUM_CHAT_WINDOWS do
-    local w = _G["ChatFrame" .. idx]
-    if w and not w._memoSafe then w._baseAdd, w.AddMessage, w._memoSafe = w.AddMessage, SafeChatAdd, true end
+for _, ev in ipairs(CHAT_EVENTS) do
+    ChatFrame_AddMessageEventFilter(ev, MemoChatFilter)
 end
+
 
 
 -- 아이콘 클릭(내용 조회) 및 [삭제] 클릭 처리
