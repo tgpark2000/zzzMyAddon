@@ -363,7 +363,7 @@ local function ApplyPadSetting(enable, doReload)
     end
 end
 
-function pad(msg)
+local function pad(msg)
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
     msg = strtrim(string.lower(msg or ""))
 
@@ -570,7 +570,7 @@ local combatGuard = CreateFrame("Frame")
 combatGuard:RegisterEvent("PLAYER_REGEN_DISABLED")
 combatGuard:SetScript("OnEvent", function()
     if ChatFrame1EditBox and ChatFrame1EditBox:IsShown() then
-        ChatFrame1EditBox:ClearFocus()
+        if ChatFrame1EditBox:HasFocus() then ChatFrame1EditBox:ClearFocus() end
     end
 end)
 
