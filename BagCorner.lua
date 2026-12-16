@@ -223,6 +223,23 @@ local function OnTargetPicked(nav, frame, button)
     end)
 end
 
+local function SetSlotGlow(slot)
+	local tex = slot.myGlowTex or slot:CreateTexture(nil, "OVERLAY")
+	slot.myGlowTex = tex
+	tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+	tex:SetBlendMode("ADD")
+	tex:SetPoint("CENTER")
+
+	local w, h = slot:GetSize()
+	tex:SetSize(w * 1.68, h * 1.68)
+	local info = C_Container.GetContainerItemInfo(slot:GetBagID(), slot:GetID())
+  	local qInfo = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(slot:GetBagID(), slot:GetID())
+	if qInfo and (qInfo.isQuestItem or qInfo.questID) then tex:Hide(); return end
+	local q = info and info.quality
+	local c = (q and q >= 2) and ITEM_QUALITY_COLORS[q]
+	if c then tex:SetVertexColor(c.r, c.g, c.b, 0.95); tex:Show() else tex:Hide() end
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function()
@@ -231,6 +248,9 @@ initFrame:SetScript("OnEvent", function()
         hooksecurefunc(win, "UpdateItemLayout", function(w)
             ApplyBagCornerLayout(w)
             HookItemFocus(w)
+            for _, itemBtn in w:EnumerateValidItems() do 
+                SetSlotGlow(itemBtn) 
+            end
         end)
     end
     local nav = rawget(_G, "SmartNavigation")
@@ -238,3 +258,4 @@ initFrame:SetScript("OnEvent", function()
         hooksecurefunc(nav, "SetTargetButtonForFrame", OnTargetPicked)
     end
 end)
+
