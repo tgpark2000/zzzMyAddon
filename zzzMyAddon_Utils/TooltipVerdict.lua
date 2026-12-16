@@ -1,4 +1,5 @@
-local addonName, ns = ...
+local addonName = ...
+local ns = zzzMyAddonNS
 
 -- =========================================================================
 -- [기능 5] Disenchant Forever 툴팁 판정 -> '경매장에서 파는 게 이득' 줄 뒤에 (or 마력 추출 / 상점) 추가

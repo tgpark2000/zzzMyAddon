@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: zzzMyAddon: Chat & Memo
+## Notes: Chat Keyword Alerts & Player Memo
+## Dependencies: zzzMyAddon
+
+ChatKeyword.lua
+PlayerMemo.lua

@@ -1,5 +1,5 @@
-local addonName, ns = ...
-
+local addonName = ...
+local ns = zzzMyAddonNS
 local angleurSyncFrame = CreateFrame("Frame")
 angleurSyncFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 angleurSyncFrame:RegisterEvent("PLAYER_LOGOUT")

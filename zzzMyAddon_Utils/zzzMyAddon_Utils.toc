@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: zzzMyAddon: Utilities
+## Notes: MapPin, AutoSell, AngleurSync, JumpSound, Tooltip, QuickMail
+## Dependencies: zzzMyAddon
+
+MapPin.lua
+AutoSell.lua
+AngleurSync.lua
+JumpSound.lua
+TooltipVerdict.lua
+QuickMail.lua

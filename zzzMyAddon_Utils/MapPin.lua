@@ -1,4 +1,5 @@
-local addonName, ns = ...
+local addonName = ...
+local ns = zzzMyAddonNS
 
 -- =========================================================================
 -- 1. 상태 변수 및 설정값
@@ -20,8 +21,6 @@ dbInitFrame:SetScript("OnEvent", function()
         C_SuperTrack.SetSuperTrackedUserWaypoint(true)
     end
 end)
-
-local ARRIVAL_DISTANCE = 15 -- 도착 판정 거리 (15m)
 
 -- =========================================================================
 -- 2. 지역명 검색 및 좌표 파싱 유틸리티

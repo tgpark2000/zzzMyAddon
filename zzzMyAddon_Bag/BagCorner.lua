@@ -1,5 +1,5 @@
-local addonName, ns = ...
-
+local addonName = ...
+local ns = zzzMyAddonNS
 local bagTint = nil
 local reagentTints = {}
 local lastBagID = nil

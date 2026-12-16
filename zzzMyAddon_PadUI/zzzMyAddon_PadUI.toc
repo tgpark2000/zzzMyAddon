@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Gamepad UI
+## Notes: Gamepad Mode, UnitFrames & Focus Fixes
+## Dependencies: zzzMyAddon
+
+GamepadAndUI.lua

@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: zzzMyAddon
+## Notes: Core Utilities & Taint Guard
+## Author: tgpark2000
+## Version: 2.0.0
+## SavedVariables: zzzMyAddonDB
+## SavedVariablesPerCharacter: zzzMyAddonCharDB, zzzMyAddonExtraDB
+
+Core.lua

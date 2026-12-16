@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: zzzMyAddon: Bag
+## Notes: Bag Corner Layout & Auto Sort
+## Dependencies: zzzMyAddon
+
+BagCorner.lua
+BagSort.lua

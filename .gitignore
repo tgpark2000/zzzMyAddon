@@ -1,1 +1,5 @@
-/sounds/
+*
+!.gitignore
+!zzzMyAddon*/
+!zzzMyAddon*/**
+**/sounds/

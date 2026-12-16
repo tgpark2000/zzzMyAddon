@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Commands
+## Notes: Slash Commands & Help UI
+## Dependencies: zzzMyAddon
+
+Commands.lua

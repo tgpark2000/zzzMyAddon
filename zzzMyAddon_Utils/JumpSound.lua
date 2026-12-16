@@ -1,5 +1,5 @@
-local addonName, ns = ...
-
+local addonName = ...
+local ns = zzzMyAddonNS
 local soundFolder = "Interface\\AddOns\\" .. addonName .. "\\sounds\\"
 local jumpSoundPaths = {
     soundFolder .. "jump1.ogg",

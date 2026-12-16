@@ -1,0 +1,22 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../zzzMyAddon_Chat"
+		},
+		{
+			"path": "../zzzMyAddon_Cmd"
+		},
+		{
+			"path": "../zzzMyAddon_ExtraPad"
+		},
+		{
+			"path": "../zzzMyAddon_PadUI"
+		},
+		{
+			"path": "../zzzMyAddon_Utils"
+		}
+	]
+}

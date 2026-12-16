@@ -1,4 +1,5 @@
-local addonName, ns = ...
+local addonName = ...
+local ns = zzzMyAddonNS
 
 local function FormatMoney(copper)
     copper = math.floor(math.abs(copper or 0))

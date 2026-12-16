@@ -1,4 +1,5 @@
-local _, ns = ...
+local addonName = ...
+local ns = zzzMyAddonNS
 
 local function GetFactionList()
     local faction = UnitFactionGroup("player") or "Neutral"

@@ -1,4 +1,5 @@
-local addonName, ns = ...
+local addonName = ...
+local ns = zzzMyAddonNS
 local function IsSecret(val)
     return issecretvalue and issecretvalue(val)
 end

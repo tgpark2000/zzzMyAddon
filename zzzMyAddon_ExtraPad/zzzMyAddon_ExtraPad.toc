@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Extra Pad Buttons
+## Notes: Extra Gamepad Action Buttons
+## Dependencies: zzzMyAddon
+
+ExtraPadButtons.lua

@@ -1,4 +1,5 @@
-local addonName, ns = ...
+local addonName = ...
+local ns = zzzMyAddonNS
 local DEFAULT_KEYS = { "NUMPAD7", "NUMPAD1", "NUMPAD9", "NUMPAD3" }
 ns.DEFAULT_KEYS = DEFAULT_KEYS
 local POSITIONS = { { x = -175, y = 24 }, { x = -175, y = -24 }, { x = 175, y = 24 }, { x = 175, y = -24 } }
@@ -527,9 +528,6 @@ local function CreateExtraSlot(index)
         if down then PlayPressEffect() end
     end)
 
-
-    local holdToken = 0
-
     local holdToken = 0
     btn:HookScript("OnMouseDown", function(self, mb)
         if not (mb and mb:find("RightButton")) or InCombatLockdown() then return end
@@ -675,7 +673,6 @@ ev:SetScript("OnUpdate", function(_, elapsed)
     local rt = (IsKeyDown and IsKeyDown("PADRTRIGGER")) or IsControlKeyDown()
     local lb = IsKeyDown and IsKeyDown("PADLSHOULDER")
     local rb = IsKeyDown and IsKeyDown("PADRSHOULDER")
-    local rawPage = (lb and rb and 7) or (lb and 5) or (rb and 6) or (lt and rt and 4) or (lt and 2) or (rt and 3) or 1  
 
     local curBar = GetBar()
     if curBar ~= lastBar then lastBar = curBar; RefreshSpecAndBar() end
