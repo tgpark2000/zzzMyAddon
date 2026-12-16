@@ -8,11 +8,14 @@ end
 -- [추가] 전투 중 슬래시 명령어 실행 차단 (패드 모드 포커스 꼬임 및 Taint 방지)
 function ns.IsCombatBlocked()
     if InCombatLockdown() then
-        ns.Print("|cffff5555전투 중에는 명령어를 사용할 수 없습니다.|r")
+        if UIErrorsFrame then
+            UIErrorsFrame:AddMessage("전투 중에는 명령어를 사용할 수 없습니다.", 1.0, 0.2, 0.2, 1.0)
+        end
         return true
     end
     return false
 end
+
 
 -- 애드온 차단/비활성화 경고 발생 시 채팅창에 실제 범인 애드온과 원인 추적 출력 (동일 오류 60초 쿨타임 적용)
 local taintThrottle = {}
@@ -340,4 +343,98 @@ SLASH_ZZZQUESTOPEN1 = "/ㅂ"
 SlashCmdList["ZZZQUESTOPEN"] = function()
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
     ToggleQuestLog()
+end
+
+-- =========================================================================
+-- 빠른 파티 탈퇴 및 솔로 인던 탈출 (/파탈)
+-- =========================================================================
+local isSoloLeaving = false
+
+SLASH_ZZZLEAVEPARTY1 = "/파탈"
+SlashCmdList["ZZZLEAVEPARTY"] = function()
+    if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+
+    local P = C_PartyInfo
+    local n = GetNumGroupMembers()
+
+    -- 1. 이미 파티 상태라면 즉시 탈퇴
+    if n > 0 then
+        if P and P.LeaveParty then
+            P.LeaveParty()
+        elseif LeaveParty then
+            LeaveParty()
+        end
+        ns.Print("파티에서 탈퇴했습니다.")
+        return
+    end
+
+    -- 2. 솔로 상태라면 부캐("우편 창고지기") 초대 후 파티 성립 즉시 자동 탈퇴
+    if isSoloLeaving then
+        ns.Print("|cffffcc00이미 인던 탈출 시퀀스가 진행 중입니다.|r")
+        return
+    end
+
+    isSoloLeaving = true
+    ns.Print("솔로 인던 탈출을 위해 임시 파티를 생성합니다...")
+
+    if P and P.InviteUnit then
+        P.InviteUnit("우편 창고지기")
+    elseif InviteUnit then
+        InviteUnit("우편 창고지기")
+    end
+
+    local attempts = 0
+    C_Timer.NewTicker(0.2, function(t)
+        attempts = attempts + 1
+        if GetNumGroupMembers() > 0 then
+            t:Cancel()
+            C_Timer.After(0.3, function()
+                if P and P.LeaveParty then
+                    P.LeaveParty()
+                elseif LeaveParty then
+                    LeaveParty()
+                end
+                isSoloLeaving = false
+                ns.Print("임시 파티 탈퇴 완료 (인던 밖으로 이동됩니다).")
+            end)
+        elseif attempts >= 50 then
+            t:Cancel()
+            isSoloLeaving = false
+            ns.Print("|cffff5555임시 파티 생성 시간이 초과되었습니다.|r")
+        end
+    end, 50)
+end
+
+-- 전투 중 애드온 슬래시 명령어 입력 시 블리자드 보안 파서(Taint) 경고 방지
+local BLOCKED_PREFIXES = {
+    "/키워드", "/kw", "/가방정리", "/sortbags", "/리로드", "/ㄹㄹㄷ",
+    "/오류창", "/luaerror", "/pad", "/패드", "/좌표", "/pin",
+    "/메모", "/memo", "/우편", "/패드가방", "/기본가방", "/파탈",
+    "/ㅡ", "/ㄹ", "/ㅂ", "/스킬확인"
+}
+
+for i = 1, NUM_CHAT_WINDOWS do
+    local editBox = _G["ChatFrame" .. i .. "EditBox"]
+    if editBox then
+        editBox:HookScript("OnKeyDown", function(self, key)
+            if not InCombatLockdown() then return end
+            if key ~= "ENTER" and key ~= "NUMPADENTER" then return end
+
+            local text = strtrim(self:GetText() or "")
+            local cmd = text:match("^(%S+)")
+            if not cmd then return end
+            cmd = cmd:lower()
+
+            for _, prefix in ipairs(BLOCKED_PREFIXES) do
+                if cmd == prefix then
+                    self:SetText("")
+                    if UIErrorsFrame then
+                        UIErrorsFrame:AddMessage("전투 중에는 해당 명령어를 사용할 수 없습니다.", 1.0, 0.2, 0.2, 1.0)
+                    end
+                    PlaySound(847, "SFX") -- 거슬리지 않는 짧은 UI 경고음 (igQuestFailed)
+                    return
+                end
+            end
+        end)
+    end
 end
