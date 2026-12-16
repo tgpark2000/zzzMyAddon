@@ -318,6 +318,30 @@ local function ApplyButton(btn)
             end
         end
     end
+    local cur = GetActivePages()[currentPage][slot]
+    btn:SetAttribute("type", nil)
+    btn:SetAttribute("spell", nil)
+    btn:SetAttribute("macro", nil)
+    btn:SetAttribute("item", nil)
+    btn:SetAttribute("macrotext", nil)
+    if cur and cur.type and cur.id then
+        if cur.type == "pet" then
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/summonpet " .. (cur.name or ""))
+        elseif cur.type == "equipset" then
+            btn:SetAttribute("type", "macro")
+            btn:SetAttribute("macrotext", "/equipset " .. (cur.name or ""))
+        else
+            btn:SetAttribute("type", cur.type)
+            if cur.type == "spell" then
+                btn:SetAttribute("spell", cur.name or GetSafeSpellInfo(cur.id) or cur.id)
+            elseif cur.type == "macro" then
+                btn:SetAttribute("macro", cur.id)
+            elseif cur.type == "item" then
+                btn:SetAttribute("item", "item:" .. cur.id)
+            end
+        end
+    end
 end
 
 local function ParseDragCursor()
@@ -411,6 +435,7 @@ local function CreateExtraSlot(index)
     btn:SetPoint("BOTTOM", UIParent, "BOTTOM", baseX, baseY)
     btn:EnableMouse(true)
     btn:RegisterForClicks("AnyDown", "AnyUp")
+    btn:SetAttribute("useOnKeyDown", true)
     btn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1.5 })
     btn:SetBackdropColor(0.05, 0.05, 0.05, 0.75)
     btn:SetBackdropBorderColor(0.45, 0.45, 0.45, 0.9)
@@ -492,24 +517,16 @@ local function CreateExtraSlot(index)
         return "geb" .. (bar * 100 + combo)
     ]])
 
-    btn:SetAttribute("type", "click")
-    btn:SetAttribute("type1", "click")
-    btn:SetAttribute("clickbutton", r)
-    btn:SetAttribute("clickbutton1", r)
-
     btn:SetScript("PreClick", function(self, _, down)
         if GetCursorInfo() then
             if not InCombatLockdown() then
-                self:SetAttribute("type1", nil)
                 HandleReceiveDrag(self)
-                C_Timer.After(0.06, function()
-                    if self and not InCombatLockdown() then self:SetAttribute("type1", "click") end
-                end)
             end
             return
         end
         if down then PlayPressEffect() end
     end)
+
 
     local holdToken = 0
 
@@ -596,7 +613,12 @@ local lastBar = 1
 local function RefreshSpecAndBar()
     C_Timer.After(0.05, function()
         if not InCombatLockdown() then
-            for i = 1, 4 do if buttons[i] then ApplyButton(buttons[i]) end end
+            for i = 1, 4 do 
+                if buttons[i] then 
+                    ApplyButton(buttons[i]) 
+                    if buttons[i].router then buttons[i].router:SetAttribute("geb-bar", GetBar()) end
+                end
+            end
             ApplyKeyBindings()
         end
     end)
@@ -677,10 +699,12 @@ ev:SetScript("OnUpdate", function(_, elapsed)
     local pageChanged = (newPage ~= currentPage)
     if pageChanged then
         currentPage = newPage
-        for i = 1, 4 do
-            if buttons[i] then UpdateButtonVisuals(buttons[i]) end
+        for idx = 1, 4 do
+            local slot = buttons[idx]
+            if slot then if not inCombat then ApplyButton(slot) else UpdateButtonVisuals(slot) end end
         end
     end
+
 
 
     -- 3) 마우스 오버 툴팁은 비전투 상태에서만 안전하게 표시
