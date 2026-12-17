@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Raid Cursor
+## Notes: Lightweight CompactRaidFrame Cursor for Gamepad
+## Dependencies: zzzMyAddon
+
+RaidCursor.lua
