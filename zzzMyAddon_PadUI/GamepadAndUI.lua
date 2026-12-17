@@ -780,3 +780,9 @@ if QuestFrame then
         C_Timer.After(0.05, HideQuestFrameExtraButtons)
     end)
 end
+
+if EquipmentFlyoutFrame then
+    EquipmentFlyoutFrame:HookScript("OnEvent", function(self, event)
+        if event == "BAG_UPDATE" and not self.button then self:Hide() end
+    end)
+end
