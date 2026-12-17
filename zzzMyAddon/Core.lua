@@ -38,7 +38,8 @@ end)
 local BLOCKED_PREFIXES = {
     "/키워드", "/kw", "/가방정리", "/sortbags", "/리로드", "/ㄹㄹㄷ",
     "/오류창", "/luaerror", "/pad", "/패드", "/좌표", "/pin",
-    "/메모", "/memo", "/우편", "/파탈", "/ㅡ", "/ㄹ", "/ㅂ", "/스킬확인"
+    "/메모", "/memo", "/우편", "/파탈", "/ㅡ", "/ㄹ", "/ㅂ", "/스킬확인",
+    "/도움말", "/명령어", "/zzzhelp"
 }
 
 for i = 1, NUM_CHAT_WINDOWS do
@@ -50,7 +51,7 @@ for i = 1, NUM_CHAT_WINDOWS do
             for _, prefix in ipairs(BLOCKED_PREFIXES) do
                 if cmd == prefix then
                     self:SetText("")
-                    if UIErrorsFrame then UIErrorsFrame:AddMessage("전투 중에는 해당 명령어를 사용할 수 없습니다.", 1.0, 0.2, 0.2, 1.0) end
+                    if UIErrorsFrame then UIErrorsFrame:AddMessage("전투 중에는 해당 명령어를 사용할 수 없습니다.", 1.0, 0.85, 0.1, 1.0) end
                     PlaySound(847, "SFX")
                     return
                 end

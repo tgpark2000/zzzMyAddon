@@ -4,3 +4,4 @@
 ## Dependencies: zzzMyAddon
 
 Commands.lua
+HelpUI.lua
