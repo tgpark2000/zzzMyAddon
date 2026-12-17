@@ -100,8 +100,8 @@ local function UpdateCursorVisual(idx)
 	end
 end
 
-header:SetMethod("OnCursorMoved", function(self, newIdx)
-	UpdateCursorVisual(tonumber(newIdx) or 0)
+header:SetAttribute("OnCursorMoved", function(self, newIdx)
+    UpdateCursorVisual(tonumber(newIdx) or 0)
 end)
 
 local moveSnippet = [[
