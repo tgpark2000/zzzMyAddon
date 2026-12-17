@@ -8,6 +8,7 @@ local isSettingFocus = false
 
 local BAG_COLOR = { 0.02, 0.02, 0.02, 0.88 }
 local REAGENT_COLOR = { 0.15, 0.85, 0.65, 0.28 }
+local ALT_BAG_COLOR = { 0.85, 0.85, 0.85, 0.14 }
 
 local function GetBagButton(bagBar, bagID)
     local ok, btn = pcall(bagBar.GetBagButton, bagBar, bagID)
@@ -58,7 +59,7 @@ local function ReorderCells(cellList, barRef)
     end
     if #bagList == 0 then return nil end
 
-    local result, locked, normal = {}, {}, {}
+    local locked, normal = {}, {}
     for _, f in ipairs(cellList) do
         if not bagSet[f] then
             if IsLockedSlot(f) then
@@ -68,11 +69,20 @@ local function ReorderCells(cellList, barRef)
             end
         end
     end
-    for idx = #bagList, 1, -1 do result[#result + 1] = bagList[idx] end
-    for _, f in ipairs(locked) do result[#result + 1] = f end
+    table.sort(normal, function(a, b)
+        local ba = a.bagID or (a.GetBagID and a:GetBagID()) or 99
+        local bb = b.bagID or (b.GetBagID and b:GetBagID()) or 99
+        if ba ~= bb then return ba < bb end
+        return (a.GetID and a:GetID() or 0) < (b.GetID and b:GetID() or 0)
+    end)
+
+    local result = {}
+    for _, b in ipairs(bagList) do result[#result + 1] = b end
     for _, f in ipairs(normal) do result[#result + 1] = f end
+    for _, f in ipairs(locked) do result[#result + 1] = f end
     return result, #bagList, bagSet
 end
+
 
 local function CollectGridCells(win, barRef)
     local mainBag = GetBagButton(barRef, 0)
@@ -108,8 +118,8 @@ local function CollectGridCells(win, barRef)
         end
     end
     table.sort(cells, function(a, b)
-        if math.abs(a.anchor[5] - b.anchor[5]) > 0.5 then return a.anchor[5] < b.anchor[5] end
-        return a.anchor[4] > b.anchor[4]
+        if math.abs(a.anchor[5] - b.anchor[5]) > 0.5 then return a.anchor[5] > b.anchor[5] end
+        return a.anchor[4] < b.anchor[4]
     end)
     return cells
 end
@@ -139,36 +149,40 @@ local function ApplyBagCornerLayout(win)
         if f:IsForbidden() or (InCombatLockdown() and f:IsProtected()) then return end
     end
 
+    local total = #cells
     for idx, f in ipairs(sortedFrames) do
         f:ClearAllPoints()
         f:SetPoint(unpack(cells[idx].anchor))
     end
 
-    if bagCnt and math.abs(cells[1].anchor[5] - cells[bagCnt].anchor[5]) < 0.5 then
-        if not bagTint then
-            bagTint = win:CreateTexture(nil, "ARTWORK", nil, -8)
+    if bagCnt then
+        local firstBag = sortedFrames[1]
+        local lastBag = sortedFrames[bagCnt]
+        if firstBag and lastBag and math.abs(cells[1].anchor[5] - cells[bagCnt].anchor[5]) < 0.5 then
+            bagTint = bagTint or win:CreateTexture(nil, "ARTWORK", nil, -8)
+            bagTint:SetColorTexture(unpack(BAG_COLOR))
+            bagTint:ClearAllPoints()
+            bagTint:SetPoint("TOPLEFT", firstBag, "TOPLEFT", -3, 3)
+            bagTint:SetPoint("BOTTOMRIGHT", lastBag, "BOTTOMRIGHT", 3, -3)
+            bagTint:Show()
         end
-        bagTint:SetColorTexture(unpack(BAG_COLOR))
-        bagTint:ClearAllPoints()
-        bagTint:SetPoint("TOPLEFT", sortedFrames[bagCnt], "TOPLEFT", -3, 3)
-        bagTint:SetPoint("BOTTOMRIGHT", sortedFrames[1], "BOTTOMRIGHT", 3, -3)
-        bagTint:Show()
     end
 
     local rIdx = 0
     for _, f in ipairs(sortedFrames) do
-        if not bagSet[f] and IsReagentSlot(f) then
-            rIdx = rIdx + 1
-            local tex = reagentTints[rIdx]
-            if not tex then
-                tex = win:CreateTexture(nil, "ARTWORK", nil, -8)
+        if not bagSet[f] then
+            local bID = f.bagID or (f.GetBagID and f:GetBagID())
+            local color = IsReagentSlot(f) and REAGENT_COLOR or ((bID == 1 or bID == 3) and ALT_BAG_COLOR)
+            if color then
+                rIdx = rIdx + 1
+                local tex = reagentTints[rIdx] or win:CreateTexture(nil, "ARTWORK", nil, -8)
                 reagentTints[rIdx] = tex
+                tex:SetColorTexture(unpack(color))
+                tex:ClearAllPoints()
+                tex:SetPoint("TOPLEFT", f, "TOPLEFT", -2, 2)
+                tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 2, -2)
+                tex:Show()
             end
-            tex:SetColorTexture(unpack(REAGENT_COLOR))
-            tex:ClearAllPoints()
-            tex:SetPoint("TOPLEFT", f, "TOPLEFT", -2, 2)
-            tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 2, -2)
-            tex:Show()
         end
     end
 end
@@ -207,10 +221,12 @@ local function HookItemFocus(win)
     end
 end
 
-local function OnTargetPicked(nav, frame, button)
+local function RestoreBagFocus(win)
     if isSettingFocus or InCombatLockdown() then return end
-    local win = rawget(_G, "ContainerFrameCombinedBags")
-    if frame ~= win or not (ns.IsGamepadActive and ns.IsGamepadActive()) then return end
+    if not (ns.IsGamepadActive and ns.IsGamepadActive()) then return end
+
+    local nav = rawget(_G, "SmartNavigation")
+    if type(nav) ~= "table" or type(nav.SetTargetButtonForFrame) ~= "function" then return end
 
     C_Timer.After(0, function()
         if InCombatLockdown() or not win:IsShown() then return end
@@ -224,38 +240,65 @@ local function OnTargetPicked(nav, frame, button)
 end
 
 local function SetSlotGlow(slot)
-	local tex = slot.myGlowTex or slot:CreateTexture(nil, "OVERLAY")
-	slot.myGlowTex = tex
-	tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-	tex:SetBlendMode("ADD")
-	tex:SetPoint("CENTER")
+    local tex = slot.myGlowTex
+    if not tex then
+        tex = slot:CreateTexture(nil, "OVERLAY")
+        tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        tex:SetBlendMode("ADD")
+        tex:SetPoint("CENTER")
+        slot.myGlowTex = tex
+    end
 
-	local w, h = slot:GetSize()
-	tex:SetSize(w * 1.68, h * 1.68)
-	local info = C_Container.GetContainerItemInfo(slot:GetBagID(), slot:GetID())
-  	local qInfo = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(slot:GetBagID(), slot:GetID())
-	if qInfo and (qInfo.isQuestItem or qInfo.questID) then tex:Hide(); return end
-	local q = info and info.quality
-	local c = (q and q >= 2) and ITEM_QUALITY_COLORS[q]
-	if c then tex:SetVertexColor(c.r, c.g, c.b, 0.95); tex:Show() else tex:Hide() end
+    local w, h = slot:GetSize()
+    tex:SetSize(w * 1.68, h * 1.68)
+
+    local bagID, slotID = slot:GetBagID(), slot:GetID()
+    local qInfo = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bagID, slotID)
+    if qInfo and (qInfo.isQuestItem or qInfo.questID) then
+        tex:Hide()
+        return
+    end
+
+    local info = C_Container.GetContainerItemInfo(bagID, slotID)
+    local q = info and info.quality
+    local c = (q and q >= 2) and ITEM_QUALITY_COLORS[q]
+    if c then
+        tex:SetVertexColor(c.r, c.g, c.b, 0.95)
+        tex:Show()
+    else
+        tex:Hide()
+    end
+end
+
+local function RefreshAllSlotGlows(win)
+    if not win or not win:IsShown() then return end
+    for _, itemBtn in win:EnumerateValidItems() do
+        SetSlotGlow(itemBtn)
+    end
 end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
-initFrame:SetScript("OnEvent", function()
+initFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+initFrame:SetScript("OnEvent", function(_, event)
     local win = rawget(_G, "ContainerFrameCombinedBags")
-    if win and type(win.UpdateItemLayout) == "function" then
-        hooksecurefunc(win, "UpdateItemLayout", function(w)
-            ApplyBagCornerLayout(w)
-            HookItemFocus(w)
-            for _, itemBtn in w:EnumerateValidItems() do 
-                SetSlotGlow(itemBtn) 
-            end
-        end)
-    end
-    local nav = rawget(_G, "SmartNavigation")
-    if type(nav) == "table" and type(nav.SetTargetButtonForFrame) == "function" then
-        hooksecurefunc(nav, "SetTargetButtonForFrame", OnTargetPicked)
+    if not win then return end
+
+    if event == "PLAYER_LOGIN" then
+        if type(win.UpdateItemLayout) == "function" then
+            hooksecurefunc(win, "UpdateItemLayout", function(w)
+                ApplyBagCornerLayout(w)
+                HookItemFocus(w)
+                RefreshAllSlotGlows(w)
+            end)
+        end
+
+        if type(win.UpdateItems) == "function" then
+            hooksecurefunc(win, "UpdateItems", RefreshAllSlotGlows)
+        end
+
+        win:HookScript("OnShow", RestoreBagFocus)
+    elseif event == "BAG_UPDATE_DELAYED" then
+        RefreshAllSlotGlows(win)
     end
 end)
-
