@@ -9,3 +9,4 @@ AngleurSync.lua
 JumpSound.lua
 TooltipVerdict.lua
 QuickMail.lua
+MountTrinket.lua
