@@ -52,8 +52,16 @@ local function UpdateMountTrinket()
                 C_Timer.After(0.8, function() SaveSet("zzz_사막탑승", 132261) end)
             end
         else
-            local slot = (zzzMyAddonCharDB and zzzMyAddonCharDB.mountTrinketSlot == 13) and 13 or 14
-            C_Item.EquipItemByName(11122, slot)
+            local targetSlot = (zzzMyAddonCharDB and zzzMyAddonCharDB.mountTrinketSlot == 13) and 13 or 14
+            local roseEquipped = (GetInventoryItemID("player", 13) == 274648) or (GetInventoryItemID("player", 14) == 274648)
+            if roseEquipped then
+                UseSet("zzz_평상시")
+                C_Timer.After(0.25, function()
+                    if not InCombatLockdown() and IsMounted() then C_Item.EquipItemByName(11122, targetSlot) end
+                end)
+            else
+                C_Item.EquipItemByName(11122, targetSlot)
+            end
         end
     else
         UseSet("zzz_평상시")
@@ -65,6 +73,8 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+ev:RegisterEvent("ZONE_CHANGED")
+ev:RegisterEvent("ZONE_CHANGED_INDOORS")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 and arg1 <= 19 then
