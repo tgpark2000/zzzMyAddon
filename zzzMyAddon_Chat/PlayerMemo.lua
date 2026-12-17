@@ -64,8 +64,8 @@ local CHAT_EVENTS = {
     "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
     "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
     "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
-    "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",
 }
+
 
 local function MemoChatFilter(_, _, msg, author, ...)
     if issecretvalue and issecretvalue(msg) then return false end
@@ -84,7 +84,32 @@ for _, ev in ipairs(CHAT_EVENTS) do
     ChatFrame_AddMessageEventFilter(ev, MemoChatFilter)
 end
 
+local lastWhisperNotify = {}
+local WHISPER_COOLDOWN = 300 -- 5분 (300초)
 
+local whisperFrame = CreateFrame("Frame")
+whisperFrame:RegisterEvent("CHAT_MSG_WHISPER")
+whisperFrame:SetScript("OnEvent", function(_, _, _, author)
+    if issecretvalue and issecretvalue(author) then return end
+    if type(author) ~= "string" then return end
+
+    local who = CleanAuthorName(author)
+    local d = who and GetMemoDB()[who]
+    if not d then return end
+
+    local now = GetTime()
+    local lastTime = lastWhisperNotify[who]
+    -- 5분 이내 재수신 시 타이머만 현재 시간으로 갱신(초기화)하고 알림 생략
+    if lastTime and (now - lastTime) < WHISPER_COOLDOWN then
+        lastWhisperNotify[who] = now
+        return
+    end
+    lastWhisperNotify[who] = now
+
+    local icon = GetTypeIcon(d.type)
+    local link = "|Haddon:zzzMyAddonMemo:" .. who .. "|h|cff66ccff[ " .. who .. " ]|r|h"
+    PrintLocal(string.format("%s %s님의 메모가 존재합니다", icon, link))
+end)
 
 -- 아이콘 클릭(내용 조회) 및 [삭제] 클릭 처리
 EventRegistry:RegisterCallback("SetItemRef", function(_, link)
