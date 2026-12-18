@@ -150,10 +150,6 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-ev:RegisterEvent("ZONE_CHANGED")
-ev:RegisterEvent("ZONE_CHANGED_INDOORS")
-ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-
 ev:SetScript("OnEvent", function(_, event, arg1)
 	if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 and arg1 <= 19 then
 		if not IsMounted() then BackupNormalSet() end
