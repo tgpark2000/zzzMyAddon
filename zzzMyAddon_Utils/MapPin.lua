@@ -129,73 +129,57 @@ SlashCmdList["ZZZPIN"] = function(msg)
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
     msg = strtrim(msg or "")
 
-    -- 1. 전체 삭제 (/좌표 삭제)
-    if msg == "삭제" or msg == "지우기" or msg == "clear" or msg == "c" then
+    -- 1. 전체 삭제 및 초기화 (/좌표 초기화, /좌표 삭제)
+    if msg == "초기화" or msg == "삭제" or msg == "지우기" or msg == "clear" or msg == "reset" or msg == "c" then
         wipe(waypointQueue)
         if C_Map.HasUserWaypoint() then
             C_Map.ClearUserWaypoint()
-            ns.Print("지도 핀과 대기열을 모두 삭제했습니다.")
+            ns.Print("지도 핀과 대기열을 모두 초기화했습니다.")
         else
             ns.Print("|cffff9900현재 찍혀 있는 핀이 없습니다.|r")
         end
         return
     end
 
-    -- 2. 현재 경유지 건너뛰기 (/좌표 다음)
-    if msg == "다음" or msg == "스킵" or msg == "next" or msg == "skip" then
-        if #waypointQueue > 0 then
-            AdvanceQueue(true)
-        else
-            ns.Print("|cffff9900대기 중인 다음 경유지가 없습니다.|r")
-        end
-        return
-    end
-
-    -- 3. 대기열 목록 확인 (/좌표 목록)
-    if msg == "목록" or msg == "list" then
+    -- 2. 단독 입력 시 목록 출력 (/좌표)
+    if msg == "" then
         if #waypointQueue == 0 then
-            ns.Print("|cffff9900현재 등록된 경유지가 없습니다.|r")
+            ns.Print("|cffff9900등록된 경유지가 없습니다.|r")
         else
-            ns.Print(string.format("현재 등록된 경유지 (총 %d개):", #waypointQueue))
-            for i, wp in ipairs(waypointQueue) do
-                local tag = (i == 1) and "|cff00ff00[현재]|r" or string.format("|cffaaaaaa[%d]|r", i)
-                print(string.format("  %s %s (|cffffcc00%.1f, %.1f|r)%s", tag, wp.zoneName, wp.x, wp.y, FormatNoteSuffix(wp)))
+            ns.Print("경유지 목록 (" .. #waypointQueue .. "개):")
+            for i, w in ipairs(waypointQueue) do
+                print(string.format(" %d. %s (%.1f, %.1f)%s", i, w.zoneName, w.x, w.y, FormatNoteSuffix(w)))
             end
         end
         return
     end
 
-    -- 4. 대기열에 경유지 추가 (/좌표 추가 ...)
-    local addArgs = msg:match("^추가%s+(.+)$") or msg:match("^add%s+(.+)$")
-    if addArgs then
-        local wp = ParseWaypointArgs(addArgs)
-        if wp == false then return end
-        if not wp then
-            ns.Print("사용법: |cffffff00/좌표 추가 63.7 50.1 [메모]|r 또는 |cffffff00/좌표 추가 던 모로 63.7 50.1 [메모]|r")
-            return
-        end
-
-        table.insert(waypointQueue, wp)
-        if #waypointQueue == 1 then
-            SetActivePin(wp)
-            ns.Print(string.format("%s (|cffffcc00%.1f, %.1f|r)%s 위치에 핀을 찍었습니다.", wp.zoneName, wp.x, wp.y, FormatNoteSuffix(wp)))
-        else
-            ns.Print(string.format("대기열 %d번 추가: %s (|cffffcc00%.1f, %.1f|r)%s", #waypointQueue, wp.zoneName, wp.x, wp.y, FormatNoteSuffix(wp)))
-        end
+    -- 3. 현재 경유지 건너뛰기 (/좌표 다음)
+    if msg == "다음" or msg == "스킵" or msg == "next" or msg == "skip" then
+        if #waypointQueue > 0 then AdvanceQueue(true)
+        else ns.Print("|cffff9900대기 중인 다음 경유지가 없습니다.|r") end
         return
     end
 
-    -- 5. 단일 핀 즉시 찍기 및 대기열 초기화 (/좌표 ...)
-    local wp = ParseWaypointArgs(msg)
-    if wp == false then return end
-    if not wp then
-        ns.Print("사용법: |cffffff00/좌표 [지역명] X Y [메모]|r | |cffffff00/좌표 추가 [지역명] X Y [메모]|r")
-        ns.Print("관리: |cffffff00/좌표 목록|r | |cffffff00/좌표 다음|r | |cffffff00/좌표 삭제|r")
+    -- 4. 대기열 추가 (/좌표 추가 ...)
+    local addParam = msg:match("^추가%s+(.+)$") or msg:match("^add%s+(.+)$")
+    if addParam then
+        local item = ParseWaypointArgs(addParam)
+        if not item then return end
+        waypointQueue[#waypointQueue + 1] = item
+        if #waypointQueue == 1 then SetActivePin(item) end
+        ns.Print(string.format("%s (%.1f, %.1f) 핀 등록 (#%d)", item.zoneName, item.x, item.y, #waypointQueue))
         return
     end
 
-    wipe(waypointQueue)
-    table.insert(waypointQueue, wp)
-    SetActivePin(wp)
-    ns.Print(string.format("%s (|cffffcc00%.1f, %.1f|r)%s 위치에 핀을 찍었습니다.", wp.zoneName, wp.x, wp.y, FormatNoteSuffix(wp)))
+    -- 5. 단일 핀 즉시 찍기 (/좌표 X Y)
+    local item = ParseWaypointArgs(msg)
+    if not item then
+        ns.Print("사용법: /좌표 [지역] X Y | 추가 | 다음 | 초기화")
+        return
+    end
+    waypointQueue = { item }
+    zzzMyAddonCharDB.waypoints = waypointQueue
+    SetActivePin(item)
+    ns.Print(string.format("%s (%.1f, %.1f) 핀 설정", item.zoneName, item.x, item.y))
 end
