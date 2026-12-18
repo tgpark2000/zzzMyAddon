@@ -297,8 +297,6 @@ OpenMemoEditor = function(rawTarget)
     f:Show()
 end
 
-
--- 통합 슬래시 명령어 (/메모)
 -- 통합 슬래시 명령어 (/메모)
 SLASH_ZZZMYADDONMEMO1 = "/메모"
 SLASH_ZZZMYADDONMEMO2 = "/memo"
