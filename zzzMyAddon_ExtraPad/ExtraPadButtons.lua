@@ -7,6 +7,7 @@ local SLOT_SCALE_PERCENT = 90
 local VALID_PAGES = { 101,102,103,104,105,106,107, 201,202,203,204,205,206,207, 301,302,303,304,305,306,307 }
 ns.VALID_PAGES = VALID_PAGES
 local currentPage, lockedPage, lockStartTime, buttons = 101, nil, 0, {}
+local lastClickedSlot, lastClickedTime = nil, 0
 local keyOwner = CreateFrame("Frame", "zzzExtraPadKeyOwner", UIParent)
 local function IsSecret(val) return issecretvalue and issecretvalue(val) end
 local function GetSpec() return (GetActiveTalentGroup and GetActiveTalentGroup() == 2) and 2 or 1 end
@@ -449,10 +450,27 @@ local function CreateExtraSlot(index)
     btn.cooldown = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
     btn.cooldown:SetAllPoints(btn.icon)
 
-    btn.flash = btn:CreateTexture(nil, "OVERLAY")
-    btn.flash:SetAllPoints(btn.icon)
-    btn.flash:SetColorTexture(1, 1, 1, 0.65)
+    btn.flash = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+    btn.flash:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    btn.flash:SetBlendMode("ADD")
+    btn.flash:SetPoint("CENTER")
+    btn.flash:SetSize(74, 74)
     btn.flash:Hide()
+    local flashOuter = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+    flashOuter:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    flashOuter:SetBlendMode("ADD")
+    flashOuter:SetPoint("CENTER")
+    flashOuter:SetSize(80, 80)
+    flashOuter:Hide()
+    local flashToken = 0
+    btn.PlayCastFlash = function()
+        flashToken = flashToken + 1
+        local myToken = flashToken
+        btn.flash:SetAlpha(1); flashOuter:SetAlpha(1)
+        btn.flash:Show(); flashOuter:Show()
+        C_Timer.After(0.15, function() if flashToken == myToken then btn.flash:SetAlpha(0.45); flashOuter:SetAlpha(0.45) end end)
+        C_Timer.After(0.30, function() if flashToken == myToken then btn.flash:Hide(); flashOuter:Hide() end end)
+    end
 
     btn.macroName = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
     btn.macroName:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", -40, 0)
@@ -498,9 +516,12 @@ local function CreateExtraSlot(index)
     local header = CreateFrame("Frame", nil, nil, "SecureHandlerBaseTemplate")
     r:SetScript("PreClick", function(_, _, down)
         if down ~= false then
+            lastClickedSlot = index
+            lastClickedTime = GetTime()
             PlayPressEffect()
         end
     end)
+
 
     SecureHandlerWrapScript(r, "OnClick", header, [[
         if not down then return false end
@@ -606,6 +627,7 @@ ev:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
 ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 
 local lastBar = 1
 local function RefreshSpecAndBar()
@@ -623,7 +645,7 @@ local function RefreshSpecAndBar()
 end
 
 
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
         InitDB()
         for i = 1, 4 do
@@ -646,6 +668,28 @@ ev:SetScript("OnEvent", function(_, event)
             if buttons[i] then ApplyButton(buttons[i]) end
         end
         ApplyKeyBindings()
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local unit, _, spellID = ...
+        if unit ~= "player" then return end
+        local spName = spellID and GetSafeSpellInfo(spellID)
+        if lastClickedSlot and (GetTime() - lastClickedTime) < 1.5 and buttons[lastClickedSlot] then
+            local d = GetActivePages()[currentPage][lastClickedSlot]
+            if d and d.type and d.id then
+                buttons[lastClickedSlot].PlayCastFlash()
+                lastClickedSlot = nil
+                return
+            end
+        end
+        for i = 1, 4 do
+            local d = GetActivePages()[currentPage][i]
+            if d and d.type and d.id then
+                local slotSp = (d.type == "spell") and (d.name or GetSafeSpellInfo(d.id))
+                local mSp = (d.type == "macro") and GetMacroSpell and GetMacroSpell(d.id)
+                if (spellID and d.id == spellID) or (spName and (slotSp == spName or mSp == spName)) then
+                    if buttons[i] and buttons[i].PlayCastFlash then buttons[i].PlayCastFlash() end
+                end
+            end
+        end
     end
 end)
 
