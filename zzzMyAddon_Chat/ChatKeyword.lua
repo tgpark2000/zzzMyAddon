@@ -16,6 +16,12 @@ local recentAlertHistory = {}
 local DEFAULT_COOLDOWN = 60
 local CLEANUP_INTERVAL = 120 -- 히스토리 정리 주기 (120초마다 1회)
 local lastCleanupTime = 0
+local USER_IGNORE_DURATION = 3600 -- 1시간(초)
+
+local function NormalizeUserName(raw)
+    if type(raw) ~= "string" then return nil end
+    return strtrim(raw):gsub("%s+", " ")
+end
 
 chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _, _, arg8, arg9)
         if event == "ADDON_LOADED" and arg1 == addonName then
@@ -36,6 +42,8 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
         zzzMyAddon_ChatKeywords = zzzMyAddonCharDB.ChatKeywords
         zzzMyAddon_IgnoreKeywords = zzzMyAddonCharDB.IgnoreKeywords
         zzzMyAddon_ChatCooldown = zzzMyAddonCharDB.ChatCooldown
+        zzzMyAddonCharDB.IgnoredUsers = zzzMyAddonCharDB.IgnoredUsers or {}
+        zzzMyAddon_IgnoredUsers = zzzMyAddonCharDB.IgnoredUsers
         return
     end
 
@@ -53,6 +61,13 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
     -- 본인이 보낸 채팅 무시
     local myName = UnitName("player")
     if sender and myName and sender:find("^" .. myName) then return end
+    local cleanSender = NormalizeUserName(sender)
+    local exp = cleanSender and zzzMyAddon_IgnoredUsers and zzzMyAddon_IgnoredUsers[cleanSender]
+    if exp then
+        if GetServerTime() < exp then return end
+        zzzMyAddon_IgnoredUsers[cleanSender] = nil
+    end
+
 
     -- 1. 등록된 키워드와 대조 (영문 대소문자 무시)
     local lowerMsg = msg:lower()
@@ -127,6 +142,7 @@ SLASH_ZZZKEYWORD2 = "/kw"
 
 SlashCmdList["ZZZKEYWORD"] = function(input)
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
+    if type(zzzMyAddon_IgnoredUsers) ~= "table" then zzzMyAddon_IgnoredUsers = {} end
     -- 전투 중 명령어 실행 차단 (패드 입력 먹통 및 보안 오류 방지)
     if InCombatLockdown() then
         ns.Print("|cffff5555전투 중에는 키워드 설정 명령어를 사용할 수 없습니다.|r")
@@ -175,7 +191,7 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
         end
         print("|cffff5555[zzzMyAddon]|r 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
 
-    elseif cmd == "제외" or cmd == "제외추가" or cmd == "무시" or cmd == "ignore" then
+    elseif cmd == "제외" or cmd == "제외추가" or cmd == "ignore" then
         if arg == "" then
             print("|cffff5555[zzzMyAddon]|r 제외할 키워드를 입력해 주세요. (예: /키워드 제외 버스)")
             return
@@ -189,7 +205,23 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
         table.insert(zzzMyAddon_IgnoreKeywords, arg)
         ns.Print("제외 키워드 등록 완료: |cffff5555" .. arg .. "|r")
 
-    elseif cmd == "제외삭제" or cmd == "제외제거" or cmd == "무시삭제" or cmd == "unignore" then
+    elseif cmd == "무시" or cmd == "ignoreuser" then
+        local target = NormalizeUserName(arg)
+        if not target or target == "" then ns.Print("사용법: /키워드 무시 [아이디]"); return end
+        zzzMyAddon_IgnoredUsers[target] = GetServerTime() + USER_IGNORE_DURATION
+        ns.Print("1시간 동안 알림에서 제외됨: |cffff5555" .. target .. "|r")
+
+    elseif cmd == "무시삭제" or cmd == "unignoreuser" then
+        local target = NormalizeUserName(arg)
+        if not target or target == "" then ns.Print("아이디를 입력해 주세요."); return end
+        if zzzMyAddon_IgnoredUsers[target] then
+            zzzMyAddon_IgnoredUsers[target] = nil
+            ns.Print("차단 해제: |cff00ff00" .. target .. "|r")
+        else
+            ns.Print("|cffff5555무시 목록에서 해당 아이디를 찾을 수 없습니다: " .. target .. "|r")
+        end
+
+    elseif cmd == "제외삭제" or cmd == "제외제거" or cmd == "unignore" then
         if arg == "" then
             print("|cffff5555[zzzMyAddon]|r 삭제할 제외 키워드 또는 번호를 입력해 주세요. (예: /키워드 제외삭제 버스)")
             return
@@ -226,10 +258,11 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
             ns.Print("중복 메시지 무시 시간이 |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r로 변경되었습니다.")
         end
 
-    elseif cmd == "초기화" or cmd == "전체삭제" or cmd == "모두삭제" or cmd == "clear" then
+    elseif cmd == "초기화" or cmd == "clear" then
         wipe(zzzMyAddon_ChatKeywords)
         wipe(zzzMyAddon_IgnoreKeywords)
-        print("|cffff8800[zzzMyAddon]|r 모든 감시 및 제외 키워드가 초기화되었습니다.")
+        wipe(zzzMyAddon_IgnoredUsers)
+        ns.Print("감시·제외 키워드와 무시 유저 목록이 모두 초기화되었습니다.")
 
     elseif cmd == "목록" or cmd == "list" or cmd == "" then
         ns.Print("키워드 설정 (도배 무시 시간: |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r)")
@@ -250,6 +283,15 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
                 print("   " .. i .. ". |cffff5555" .. v .. "|r")
             end
         end
+        print(" |cffff8800[무시 유저 (1시간)]|r")
+        local nowSec, hasUser = GetServerTime(), false
+        for user, exp in pairs(zzzMyAddon_IgnoredUsers) do
+            if exp > nowSec then
+                hasUser = true
+                print(string.format("  - %s (남은 시간: %d분)", user, math.ceil((exp - nowSec) / 60)))
+            else zzzMyAddon_IgnoredUsers[user] = nil end
+        end
+        if not hasUser then print("  등록된 무시 유저가 없습니다.") end
 
     else
         ns.Print("키워드 알람 사용법")
@@ -257,6 +299,8 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
         print("  /키워드 삭제 [단어/번호] - 감시 키워드 제거")
         print("  /키워드 제외 [단어] - 무시할 제외 키워드 등록 (예: 버스, 판매)")
         print("  /키워드 제외삭제 [단어/번호] - 제외 키워드 제거")
+        print("  /키워드 무시 [아이디] - 해당 유저의 키워드 알림 1시간 제외")
+        print("  /키워드 무시삭제 [아이디] - 제외한 유저 알림 다시 허용")
         print("  /키워드 시간 [초] - 중복 메시지 무시 시간 설정 (기본 60초)")
         print("  /키워드 목록 - 등록된 감시/제외 키워드 및 설정 확인")
         print("  /키워드 초기화 - 모든 감시/제외 키워드 삭제")
