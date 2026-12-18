@@ -786,3 +786,23 @@ if EquipmentFlyoutFrame then
         if event == "BAG_UPDATE" and not self.button then self:Hide() end
     end)
 end
+
+-- ==========================================
+-- 8. 무기 임시 마부(독) 누락 아이콘 자동 복구
+-- ==========================================
+local function FixMissingTempEnchantIcons()
+    local frames = BuffFrame and BuffFrame.auraFrames
+    if not frames then return end
+    for _, btn in ipairs(frames) do
+        if btn:IsShown() and btn.TempEnchantBorder and btn.TempEnchantBorder:IsShown() and btn.Icon then
+            local tex = btn.Icon:GetTexture()
+            if not IsSecret(tex) and (not tex or tex == "" or tex == 0) then
+                btn.Icon:SetTexture("Interface\\Icons\\Ability_Poisons")
+            end
+        end
+    end
+end
+if BuffFrame and BuffFrame.Update then
+    hooksecurefunc(BuffFrame, "Update", FixMissingTempEnchantIcons)
+end
+C_Timer.After(1.0, FixMissingTempEnchantIcons)
