@@ -165,85 +165,54 @@ local function UpdateButtonUsability(btn)
     end
 end
 
--- 재료가 0개일 때도 빨간색 '0'을 표시할 스킬 목록 (필요 시 스킬명 추가 가능)
--- 스킬 ID(숫자)와 스킬 이름(문자열) 모두 인식 가능
+-- ==========================================
+-- 1. 재료 스킬 목록 및 실제 재료 아이템 ID 매핑
+-- ==========================================
 local REAGENT_SPELLS = {
-    -- 도적: 소멸 (1~2레벨), 실명
-    [1856] = true, [1857] = true, ["소멸"] = true,
-    [2094] = true, ["실명"] = true,
-    -- 기타 재료 스킬 (ID 또는 이름으로 자유롭게 추가)
-    ["영혼의 불꽃"] = true,
-    ["어둠의 저주"] = true,
-    ["기원의 촛불"] = true,
-    ["신비한 총명함"] = true,
-    ["야생의 선물"] = true,
-    ["환생"] = true,
-    ["윤회"] = true,
+    [1856] = 5140, [1857] = 5140, ["소멸"] = 5140, -- 섬광 화약 (5140)
+    [2094] = 5530, ["실명"] = 5530,                -- 실명 가루 (5530)
+    ["영혼의 불꽃"] = 6265, ["어둠의 저주"] = 6265,  -- 영혼의 조각 (6265)
+    ["기원의 촛불"] = 17029, ["신비한 총명함"] = 17020,
+    ["야생의 선물"] = 17026, ["환생"] = 17038, ["윤회"] = 17030,
 }
 
+local function CountBagItems(itemRef)
+    local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+    return fn and fn(itemRef) or 0
+end
 
 local function UpdateButtonCount(btn)
     if not btn.countText then return end
-    local data = GetActivePages()[currentPage][btn.slotIndex]
-    if not data or not data.type or not data.id then
-        btn.countText:SetText("")
-        return
-    end
-
-    local count = nil
-    local spellName = nil
-
-    if data.type == "spell" then
-        spellName = data.name or GetSafeSpellInfo(data.id)
-        local ref = spellName or data.id
-        if C_Spell and C_Spell.GetSpellCastCount then
-            count = C_Spell.GetSpellCastCount(ref)
-        elseif GetSpellCount then
-            count = GetSpellCount(ref)
-        end
-    elseif data.type == "macro" then
-        local sp = GetMacroSpell and GetMacroSpell(data.id)
-        local _, link = GetMacroItem and GetMacroItem(data.id)
+    local d = GetActivePages()[currentPage][btn.slotIndex]
+    if not d or not d.type or not d.id then btn.countText:SetText(""); return end
+    local cnt, spName, itemRef = nil, nil, nil
+    if d.type == "spell" then
+        spName = d.name or GetSafeSpellInfo(d.id)
+        itemRef = REAGENT_SPELLS[d.id] or (spName and REAGENT_SPELLS[spName])
+    elseif d.type == "macro" then
+        local sp = GetMacroSpell and GetMacroSpell(d.id)
+        local _, link = GetMacroItem and GetMacroItem(d.id)
         if sp then
-            spellName = GetSafeSpellInfo(sp) or sp
-            if C_Spell and C_Spell.GetSpellCastCount then
-                count = C_Spell.GetSpellCastCount(sp)
-            elseif GetSpellCount then
-                count = GetSpellCount(sp)
-            end
-        elseif link then
-            local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
-            if fn then count = fn(link) end
-        end
-    elseif data.type == "item" then
-        local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
-        if fn then count = fn(data.id) end
-    end
-
-    if IsSecret(count) then
-        btn.countText:SetText("")
-        return
-    end
-
-    if type(count) == "number" then
-        if count > 0 then
-            btn.countText:SetTextColor(1, 1, 1) -- 1개 이상일 때는 기본 흰색
-            if data.type == "item" then
-                btn.countText:SetText(count > 1 and tostring(count) or "")
-            else
-                btn.countText:SetText(tostring(count))
-            end
-        elseif (data.id and REAGENT_SPELLS[data.id]) or (spellName and REAGENT_SPELLS[spellName]) then
-            btn.countText:SetTextColor(1, 0.2, 0.2)
-            btn.countText:SetText("0")
-        else
-            btn.countText:SetText("")
-        end
+            spName = GetSafeSpellInfo(sp) or sp
+            itemRef = REAGENT_SPELLS[sp] or (spName and REAGENT_SPELLS[spName])
+        elseif link then itemRef = link end
+    elseif d.type == "item" then itemRef = d.id end
+    if itemRef then
+        cnt = CountBagItems(itemRef)
     else
-        btn.countText:SetText("")
+        local ref = (d.type == "spell") and (spName or d.id) or (d.type == "macro" and GetMacroSpell and GetMacroSpell(d.id))
+        if ref then
+            cnt = (C_Spell and C_Spell.GetSpellCastCount and C_Spell.GetSpellCastCount(ref)) or (GetSpellCount and GetSpellCount(ref))
+        end
     end
+    if IsSecret(cnt) or type(cnt) ~= "number" then btn.countText:SetText(""); return end
+    if cnt > 0 then
+        btn.countText:SetTextColor(1, 1, 1)
+        btn.countText:SetText((d.type == "item" and cnt == 1) and "" or tostring(cnt))
+    elseif (d.id and REAGENT_SPELLS[d.id]) or (spName and REAGENT_SPELLS[spName]) then
+        btn.countText:SetTextColor(1, 0.2, 0.2); btn.countText:SetText("0")
+    else btn.countText:SetText("") end
 end
-
 
 local function UpdateButtonVisuals(btn)
     InitDB()
@@ -671,6 +640,9 @@ ev:SetScript("OnEvent", function(_, event, ...)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         local unit, _, spellID = ...
         if unit ~= "player" then return end
+        for i = 1, 4 do
+            if buttons[i] then UpdateButtonCount(buttons[i]) end
+        end
         local spName = spellID and GetSafeSpellInfo(spellID)
         if lastClickedSlot and (GetTime() - lastClickedTime) < 1.5 and buttons[lastClickedSlot] then
             local d = GetActivePages()[currentPage][lastClickedSlot]
