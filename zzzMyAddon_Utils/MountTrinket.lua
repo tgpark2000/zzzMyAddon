@@ -84,6 +84,7 @@ end
 -- 4. 평상시 백업 및 탑승 장비 자동 교체 로직
 -- =========================================================================
 local function BackupNormalSet()
+	if IsFishingPoleEquipped() then return end
 	local c13, c14 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
 	if c13 and c14 and not IsMountTrinket(c13) and not IsMountTrinket(c14) then
 		SaveSet(SET_NORMAL, ICON_NORMAL)
@@ -143,12 +144,30 @@ local function UpdateMountTrinket()
 end
 
 -- =========================================================================
+-- 4-1. 전투 진입 시 낚싯대 장착 상태면 zzz_평상시 세트로 자동 스왑
+-- =========================================================================
+local function IsFishingPoleEquipped()
+    local mainHandLink = GetInventoryItemLink("player", 16)
+    if not mainHandLink then return false end
+    local _, _, _, _, _, _, itemSubType = GetItemInfo(mainHandLink)
+    return itemSubType == "낚싯대" or itemSubType == "낚시대" or itemSubType == "Fishing Poles"
+end
+
+local function SwapToNormalSetOnCombat()
+    if not IsFishingPoleEquipped() then return end
+    if UseSet(SET_NORMAL) then
+        ns.Print("전투 진입: 낚싯대 해제 -> |cffff4444" .. SET_NORMAL .. "|r 장착")
+    end
+end
+
+-- =========================================================================
 -- 5. 이벤트 감지 및 자동 실행 트리거
 -- =========================================================================
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:SetScript("OnEvent", function(_, event, arg1)
 	if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 and arg1 <= 19 then
@@ -159,6 +178,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		C_Timer.After(0.2, UpdateMountTrinket)
 		return
 	end
+	if event == "PLAYER_REGEN_DISABLED" then SwapToNormalSetOnCombat(); return end
 	if event == "PLAYER_ENTERING_WORLD" then C_Timer.After(1.0, BackupNormalSet) end
 	C_Timer.After(0.25, UpdateMountTrinket)
 end)
@@ -259,3 +279,4 @@ eqFixFrame:SetScript("OnEvent", function(_, event)
 	end
 	C_Timer.After(0.05, FixEquipmentManagerLayout)
 end)
+
