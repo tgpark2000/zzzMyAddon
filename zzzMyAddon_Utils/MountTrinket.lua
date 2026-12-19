@@ -21,34 +21,6 @@ local MOUNT_ENCHANTS = {
 	[10] = { [930] = true }, -- 장갑 슬롯(10): 숙련된 조련술(930)
 }
 
--- =========================================================================
--- 2. 장비 세트 저장/적용 및 탈것 아이템 판별 유틸리티
--- =========================================================================
-local function IsMountTrinket(id)
-	return id == 11122 or id == 274648
-end
-
-local function SaveSet(name, icon)
-	if C_EquipmentSet.ClearIgnoredSlotsForSave then C_EquipmentSet.ClearIgnoredSlotsForSave() end
-	local id = C_EquipmentSet.GetEquipmentSetID(name)
-	if id then
-		C_EquipmentSet.SaveEquipmentSet(id, icon or 134400)
-	else
-		C_EquipmentSet.CreateEquipmentSet(name, icon or 134400)
-	end
-end
-
-local function UseSet(name)
-	local id = C_EquipmentSet.GetEquipmentSetID(name)
-	if id then
-		C_EquipmentSet.UseEquipmentSet(id)
-		return true
-	end
-end
-
--- =========================================================================
--- 3. 마법부여 ID 스캔 및 가방 탐색 유틸리티
--- =========================================================================
 local function HasMountEnchant(slot, itemLink)
 	local enchTable = MOUNT_ENCHANTS[slot]
 	if not enchTable or not itemLink then return false end
@@ -68,6 +40,58 @@ local function FindMountGearInBags(slot)
 	return nil
 end
 
+local function CheckMountGearAvailable(slot)
+    local link = GetInventoryItemLink("player", slot)
+    if HasMountEnchant(slot, link) then return true end
+    return FindMountGearInBags(slot) ~= nil
+end
+
+-- =========================================================================
+-- 2. 장비 세트 저장/적용 및 탈것 아이템 판별 유틸리티
+-- =========================================================================
+local function IsMountTrinket(id)
+	return id == 11122 or id == 274648
+end
+
+local function SaveSet(name, icon)
+    local id = C_EquipmentSet.GetEquipmentSetID(name)
+    if not id then
+        C_EquipmentSet.CreateEquipmentSet(name, icon or 134400)
+        id = C_EquipmentSet.GetEquipmentSetID(name)
+    end
+    if not id then return end
+
+    if C_EquipmentSet.ClearIgnoredSlotsForSave then
+        C_EquipmentSet.ClearIgnoredSlotsForSave()
+    end
+    if C_EquipmentSet.IgnoreSlotForSave then
+        for slot = 1, 19 do
+            local keep = (slot == 13 or slot == 14) or ((slot == 8 or slot == 10) and CheckMountGearAvailable(slot))
+            if not keep then
+                C_EquipmentSet.IgnoreSlotForSave(slot)
+            end
+        end
+    end
+
+    C_EquipmentSet.SaveEquipmentSet(id, icon or 134400)
+
+    if C_EquipmentSet.ClearIgnoredSlotsForSave then
+        C_EquipmentSet.ClearIgnoredSlotsForSave()
+    end
+end
+
+
+local function UseSet(name)
+	local id = C_EquipmentSet.GetEquipmentSetID(name)
+	if id then
+		C_EquipmentSet.UseEquipmentSet(id)
+		return true
+	end
+end
+
+-- =========================================================================
+-- 3. 마법부여 ID 스캔 및 가방 탐색 유틸리티
+-- =========================================================================
 local function EquipMountGear()
 	for slot in pairs(MOUNT_ENCHANTS) do
 		local curLink = GetInventoryItemLink("player", slot)
@@ -192,16 +216,19 @@ SlashCmdList["ZZZCARROT"] = function(msg)
 	zzzMyAddonCharDB = zzzMyAddonCharDB or {}
 	msg = strtrim(msg or ""):lower()
 
-	if msg == "초기화" or msg == "reset" then
-		for _, name in ipairs({ SET_NORMAL, SET_DESERT }) do
-			local id = C_EquipmentSet.GetEquipmentSetID(name)
-			if id then C_EquipmentSet.DeleteEquipmentSet(id) end
-		end
-		ns.Print("장비 세트(" .. SET_NORMAL .. ", " .. SET_DESERT .. ")를 초기화했습니다.")
-		if not IsMounted() then BackupNormalSet() end
-		UpdateMountTrinket()
-		return
-	end
+    if msg == "초기화" or msg == "reset" then
+        for _, name in ipairs({ SET_NORMAL, SET_DESERT }) do
+            local id = C_EquipmentSet.GetEquipmentSetID(name)
+            if id then C_EquipmentSet.DeleteEquipmentSet(id) end
+        end
+        if C_EquipmentSet.ClearIgnoredSlotsForSave then
+            C_EquipmentSet.ClearIgnoredSlotsForSave()
+        end
+        ns.Print("장비 세트(" .. SET_NORMAL .. ", " .. SET_DESERT .. ")를 초기화했습니다.")
+        if not IsMounted() then BackupNormalSet() end
+        return
+    end
+
 
 	if msg == "저장" or msg == "save" then
 		local c13, c14 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)

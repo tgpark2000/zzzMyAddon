@@ -781,10 +781,15 @@ if QuestFrame then
     end)
 end
 
-if EquipmentFlyoutFrame then
-    EquipmentFlyoutFrame:HookScript("OnEvent", function(self, event)
-        if event == "BAG_UPDATE" and not self.button then self:Hide() end
-    end)
+if EquipmentFlyout_Show then
+    local origEquipmentFlyout_Show = EquipmentFlyout_Show
+    EquipmentFlyout_Show = function(itemButton, ...)
+        if not itemButton then
+            if EquipmentFlyoutFrame then EquipmentFlyoutFrame:Hide() end
+            return
+        end
+        return origEquipmentFlyout_Show(itemButton, ...)
+    end
 end
 
 -- ==========================================
