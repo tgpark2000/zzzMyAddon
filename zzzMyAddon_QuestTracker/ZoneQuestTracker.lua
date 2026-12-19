@@ -41,7 +41,54 @@ local function GetLine(index)
     return lines[index]
 end
 
--- 퀘스트 사용 아이템 보안 버튼 풀(Pool) 관리
+-- 퀘스트 제목 클릭 버튼 풀(Pool) 관리 (무오염 퀘스트 창 오픈 & 선택)
+local function IsQuestWinOpen()
+    return (QuestLogFrame and QuestLogFrame:IsShown())
+        or (WorldMapFrame and WorldMapFrame:IsShown())
+end
+
+local function OpenParentHeader(qID)
+    local hIdx, collapsed = nil, false
+    local total = C_QuestLog.GetNumQuestLogEntries()
+    for i = 1, total do
+        local info = C_QuestLog.GetInfo(i)
+        if info and info.isHeader then
+            hIdx, collapsed = i, info.isCollapsed
+        elseif info and info.questID == qID then
+            if hIdx and collapsed and ExpandQuestHeader then ExpandQuestHeader(hIdx) end
+            break
+        end
+    end
+end
+
+local titleButtons = {}
+local function GetTitleButton(index)
+    if not titleButtons[index] then
+        local btn = CreateFrame("Button", "MyZoneTrackerTitleBtn" .. index, f, "SecureActionButtonTemplate")
+        btn:RegisterForClicks("AnyUp", "AnyDown")
+        btn:SetAttribute("useOnKeyDown", false)
+        btn:SetAttribute("type", "macro")
+        btn:SetAttribute("macrotext", "/click [nomod:shift] QuestLogMicroButton")
+        btn:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        btn:SetScript("PostClick", function(self, _, down)
+            if down or InCombatLockdown() or not self.questID then return end
+            local qID = self.questID
+            local activeEdit = ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()
+            if activeEdit and IsShiftKeyDown() then
+                local qLevel = self.questLevel or UnitLevel("player")
+                local qTitle = self.questTitle or ""
+                local link = (GetQuestLink and GetQuestLink(qID))
+                    or string.format("|cffffff00|Hquest:%d:%d|h[%s]|h|r", qID, qLevel, qTitle)
+                activeEdit:Insert(link)
+            else
+                C_Timer.After(0.08, function() OpenParentHeader(qID) end)
+            end
+        end)
+        titleButtons[index] = btn
+    end
+    return titleButtons[index]
+end
+
 local itemButtons = {}
 local function GetItemButton(index)
     if not itemButtons[index] then
@@ -192,7 +239,12 @@ local function UpdateTracker(debugMode)
     for _, fs in ipairs(lines) do
         fs:Hide()
     end
-    for _, btn in ipairs(itemButtons) do
+
+    for _, btn in ipairs(itemButtons or {}) do
+        btn:Hide()
+    end
+
+    for _, btn in ipairs(titleButtons or {}) do
         btn:Hide()
     end
 
@@ -214,6 +266,7 @@ local function UpdateTracker(debugMode)
 
     local lineIdx = 1
     local btnIdx = 1
+    local titleBtnIdx = 1
     local yOffset = -8
     local zoneName = GetRealZoneText() or "현재 지역"
 
@@ -275,6 +328,18 @@ local function UpdateTracker(debugMode)
                 titleLine:Show()
 
                 local titleHeight = titleLine:GetStringHeight()
+
+                local tBtn = GetTitleButton(titleBtnIdx)
+                tBtn:ClearAllPoints()
+                tBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 6, yOffset + 2)
+                tBtn:SetSize(288, titleHeight + 4)
+                tBtn.questLogIndex = i
+                tBtn.questID = info.questID
+                tBtn.questLevel = level
+                tBtn.questTitle = info.title or ""
+                tBtn:Show()
+                titleBtnIdx = titleBtnIdx + 1
+
                 lineIdx = lineIdx + 1
                 yOffset = yOffset - (titleHeight + 4)
 
