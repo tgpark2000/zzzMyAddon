@@ -93,3 +93,76 @@ SlashCmdList["ZZZLEAVEPARTY"] = function()
         elseif tries >= 50 then t:Cancel(); isSoloLeaving = false; ns.Print("|cffff5555임시 파티 생성 시간이 초과되었습니다.|r") end
     end, 50)
 end
+
+local LOCKED_SETS = { ["zzz_평상시"] = true, ["zzz_사막탑승"] = true }
+local function ResolveSet(key)
+    local ids = C_EquipmentSet.GetEquipmentSetIDs() or {}
+    local idx = tonumber(key)
+    if idx and ids[idx] then
+        local name = C_EquipmentSet.GetEquipmentSetInfo(ids[idx])
+        return ids[idx], name
+    end
+    for _, id in ipairs(ids) do
+        local name = C_EquipmentSet.GetEquipmentSetInfo(id)
+        if name and name:lower() == key:lower() then return id, name end
+    end
+end
+
+SLASH_ZZZEQSET1 = "/장비세트"
+SlashCmdList["ZZZEQSET"] = function(raw)
+    if ns.IsCombatBlocked() then return end
+    local arg = strtrim(raw or "")
+    local cmd, val = arg:match("^(%S+)%s*(.-)$")
+    cmd = cmd and cmd:lower() or ""
+
+    -- 1. 목록 출력 (/장비세트 또는 /장비세트 목록)
+    if cmd == "" or cmd == "목록" or cmd == "list" then
+        local ids = C_EquipmentSet.GetEquipmentSetIDs() or {}
+        if #ids == 0 then ns.Print("저장된 장비 세트가 없습니다."); return end
+        ns.Print("장비 세트 목록 (" .. #ids .. "개):")
+        for idx, id in ipairs(ids) do
+            local name, _, _, isEquipped, total, equipped, _, missing = C_EquipmentSet.GetEquipmentSetInfo(id)
+            local tag = isEquipped and " |cff00ff00[장착 중]|r" or (missing > 0 and (" |cffff5555(누락 " .. missing .. "개)|r") or "")
+            local color = LOCKED_SETS[name] and "|cffff4444" or "|cffffcc00"
+            print(string.format("  %d. %s%s|r (%d/%d부위)%s", idx, color, name, equipped, total, tag))
+        end
+        return
+    end
+
+    -- 2. 등록/갱신 (/장비세트 등록 [이름])
+    if cmd == "등록" or cmd == "저장" or cmd == "add" or cmd == "save" then
+        if val == "" then ns.Print("사용법: /장비세트 등록 [세트이름]"); return end
+        if LOCKED_SETS[val] then ns.Print("|cffff5555[" .. val .. "] 세트는 자동 관리용이라 수동 등록할 수 없습니다.|r"); return end
+        local id = C_EquipmentSet.GetEquipmentSetID(val)
+        if not id then
+            C_EquipmentSet.CreateEquipmentSet(val, 134400)
+            id = C_EquipmentSet.GetEquipmentSetID(val)
+        end
+        if id then
+            if C_EquipmentSet.ClearIgnoredSlotsForSave then C_EquipmentSet.ClearIgnoredSlotsForSave() end
+            C_EquipmentSet.SaveEquipmentSet(id, 134400)
+            ns.Print("장비 세트 저장 완료: |cffffcc00" .. val .. "|r")
+        end
+        return
+    end
+
+    -- 3. 삭제 (/장비세트 삭제 [이름 또는 번호])
+    if cmd == "삭제" or cmd == "제거" or cmd == "del" or cmd == "remove" then
+        if val == "" then ns.Print("사용법: /장비세트 삭제 [이름 또는 번호]"); return end
+        local id, name = ResolveSet(val)
+        if not id then ns.Print("|cffff5555해당 장비 세트를 찾을 수 없습니다: " .. val .. "|r"); return end
+        if LOCKED_SETS[name] then ns.Print("|cffff5555[" .. name .. "] 세트는 자동 관리용이라 삭제할 수 없습니다.|r"); return end
+        C_EquipmentSet.DeleteEquipmentSet(id)
+        ns.Print("장비 세트 삭제 완료: |cffff8800" .. name .. "|r")
+        return
+    end
+
+    -- 4. 착용/교체 (/장비세트 [이름 또는 번호])
+    local id, name = ResolveSet(arg)
+    if id then
+        C_EquipmentSet.UseEquipmentSet(id)
+        ns.Print("장비 세트 착용: |cff00ff00" .. name .. "|r")
+    else
+        ns.Print("사용법: /장비세트 [이름/번호 | 등록 이름 | 삭제 이름(번호)]")
+    end
+end

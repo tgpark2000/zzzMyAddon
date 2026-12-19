@@ -45,7 +45,7 @@ local BLOCKED_PREFIXES = {
     "/오류창", "/luaerror", "/pad", "/패드", "/좌표", "/pin",
     "/메모", "/memo", "/우편", "/파탈", "/ㅡ", "/ㄹ", "/ㅂ", "/스킬확인",
     "/도움말", "/명령어", "/zzzhelp",
-    "/당근", "/carrot"
+    "/당근", "/carrot", "/장비세트"
 }
 
 for i = 1, NUM_CHAT_WINDOWS do

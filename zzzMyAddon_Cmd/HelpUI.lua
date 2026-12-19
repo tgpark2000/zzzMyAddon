@@ -42,6 +42,7 @@ local CMD_SECTIONS = {
             { cmd = "/스킬확인 [이름|슬롯]", desc = "스킬 ID 조회 또는 백버튼 슬롯 할당 내역 출력" },
             { cmd = "/파탈", desc = "파티 탈퇴 (솔로 인던 안에서는 임시 파티 생성 후 탈출)" },
             { cmd = "/ㅡ  |  /ㄹ  |  /ㅂ", desc = "매크로 창(/ㅡ), 친구 창(/ㄹ), 퀘스트 창(/ㅂ) 열기" },
+            { cmd = "/장비세트, [이름/번호 | 등록 | 삭제]", desc = "장비 세트 목록 확인, 즉시 착용, 등록 및 삭제" },
         }
     },
 }
@@ -88,6 +89,7 @@ local function BuildHelpUI()
         yOffset = yOffset - 10
     end
     content:SetHeight(math.abs(yOffset) + 10)
+    f:Hide() -- 처음 생성 시 기본적으로 켜져 있는 상태를 명시적으로 숨김
     helpWin = f
     return f
 end
@@ -97,11 +99,14 @@ SLASH_ZZZMYADDONHELP2 = "/명령어"
 SLASH_ZZZMYADDONHELP3 = "/zzzhelp"
 SlashCmdList["ZZZMYADDONHELP"] = function()
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
-    local win = BuildHelpUI()
-    if win:IsShown() then
-        win:Hide()
+    if not helpWin then
+        BuildHelpUI()
+        helpWin:Show()
+        return
+    end
+    if helpWin:IsShown() then
+        helpWin:Hide()
     else
-        win:Show()
+        helpWin:Show()
     end
 end
-
