@@ -3,8 +3,8 @@ local ns = zzzMyAddonNS
 local QuestieDB, ZoneDB
 
 local f = CreateFrame("Frame", "MyZoneTrackerFrame", UIParent, "BackdropTemplate")
-f:SetSize(260, 400)
-f:SetPoint("TOPRIGHT", Minimap, "BOTTOMRIGHT", 0, -25)
+f:SetSize(300, 400)
+f:SetPoint("TOPRIGHT", Minimap, "BOTTOMRIGHT", 20, -25)
 f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", tile = true, tileSize = 16 })
 f:SetBackdropColor(0, 0, 0, 0) -- 완전 투명 배경    
 
@@ -22,16 +22,17 @@ end
 
 -- 텍스트 라인 풀(Pool) 관리
 local FONT_SIZE = 14 -- 원하는 폰트 크기 (기본 12 / 추천 13~14)
+local OBJ_FONT_SIZE = 12 -- 퀘스트 내용(목표) 폰트 크기
+local DEFAULT_FONT_FILE = GameFontNormal:GetFont()
 local lines = {}
 local function GetLine(index)
     if not lines[index] then
         local fs = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         fs:SetJustifyH("LEFT")
-        fs:SetWidth(260) -- 글자가 커진 만큼 가로 폭도 살짝 여유 있게 조정
+        fs:SetWidth(310) -- 글자가 커진 만큼 가로 폭도 살짝 여유 있게 조정
 
         -- 외곽선 없이 폰트 크기만 조절하고 진한 그림자 적용
-        local fontFile = fs:GetFont()
-        fs:SetFont(fontFile, FONT_SIZE, "")
+        fs:SetFont(DEFAULT_FONT_FILE, FONT_SIZE, "")
         fs:SetShadowColor(0, 0, 0, 1)
         fs:SetShadowOffset(1.5, -1.5)
 
@@ -40,7 +41,38 @@ local function GetLine(index)
     return lines[index]
 end
 
+-- 퀘스트 사용 아이템 보안 버튼 풀(Pool) 관리
+local itemButtons = {}
+local function GetItemButton(index)
+    if not itemButtons[index] then
+        local btn = CreateFrame("Button", "MyZoneTrackerItemBtn" .. index, f, "SecureActionButtonTemplate")
+        btn:SetSize(24, 24)
+        btn:RegisterForClicks("AnyUp", "AnyDown") -- 최신 클라이언트 호환 클릭 등록
+        btn:SetAttribute("type", "item")
 
+        -- 아이템 아이콘 텍스처
+        btn.icon = btn:CreateTexture(nil, "ARTWORK")
+        btn.icon:SetAllPoints(btn)
+
+        -- 마우스 오버 하이라이트 테두리
+        btn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+
+        -- 마우스 올렸을 때 툴팁 표시
+        btn:SetScript("OnEnter", function(self)
+            if self.itemLink then
+                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                GameTooltip:SetHyperlink(self.itemLink)
+                GameTooltip:Show()
+            end
+        end)
+        btn:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+
+        itemButtons[index] = btn
+    end
+    return itemButtons[index]
+end
 
 -- 좌표 테이블(spawns)에 현재 지역 ID가 있는지 확인
 local function HasZoneInSpawns(spawns, currentZoneID)
@@ -150,8 +182,18 @@ local function UpdateTracker(debugMode)
         return
     end
 
+    -- 전투 중에는 보안 버튼(아이템 클릭 버튼) 위치를 바꿀 수 없으므로 보류
+    if InCombatLockdown() then
+        f.pendingUpdate = true
+        return
+    end
+    f.pendingUpdate = false
+
     for _, fs in ipairs(lines) do
         fs:Hide()
+    end
+    for _, btn in ipairs(itemButtons) do
+        btn:Hide()
     end
 
     local uiMapID = C_Map.GetBestMapForUnit("player")
@@ -171,11 +213,14 @@ local function UpdateTracker(debugMode)
     end
 
     local lineIdx = 1
+    local btnIdx = 1
     local yOffset = -8
     local zoneName = GetRealZoneText() or "현재 지역"
 
     local headerLine = GetLine(lineIdx)
     headerLine:ClearAllPoints()
+    headerLine:SetWidth(288)
+    headerLine:SetFont(DEFAULT_FONT_FILE, FONT_SIZE, "")
     headerLine:SetPoint("TOPLEFT", f, "TOPLEFT", 8, yOffset)
     headerLine:SetText(string.format("|cff00ccff[%s 퀘스트]|r", zoneName))
     headerLine:Show()
@@ -185,29 +230,21 @@ local function UpdateTracker(debugMode)
     local numEntries = C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries() or 0
     local foundCount = 0
 
-    if debugMode then
-        print(string.format("|cff00ccff[MZT 디버그] uiMapID:%s / currentZoneID:%s / 일지항목:%d|r", tostring(uiMapID), tostring(currentZoneID), numEntries))
-    end
-
     for i = 1, numEntries do
         local info = C_QuestLog.GetInfo(i)
         if info and not info.isHeader and info.questID and info.questID > 0 then
             local isComplete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID) or false
             local matched = IsQuestInCurrentZone(info.questID, isComplete, currentZoneID)
 
-            if debugMode then
-                local fin = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(info.questID, "finishedBy")
-                local finInfo = "없음"
-                if type(fin) == "table" then
-                    local npcStr = fin[1] and table.concat(fin[1], ",") or "없음"
-                    local objStr = fin[2] and table.concat(fin[2], ",") or "없음"
-                    finInfo = string.format("NPC:%s / Obj:%s", npcStr, objStr)
-                end
-                print(string.format(" - [%d] %s | 완료:%s | 매칭:%s | Finishes(%s)", info.questID, info.title, tostring(isComplete), tostring(matched), finInfo))
-            end
-
             if matched then
                 foundCount = foundCount + 1
+
+                -- 해당 퀘스트에 사용 가능한 특수 아이템이 있는지 확인
+                local itemLink, itemIcon
+                if GetQuestLogSpecialItemInfo then
+                    itemLink, itemIcon = GetQuestLogSpecialItemInfo(i)
+                end
+                local hasUseItem = (itemLink ~= nil and itemIcon ~= nil)
 
                 local level = info.level or UnitLevel("player")
                 local color = GetQuestDifficultyColor(level)
@@ -223,8 +260,11 @@ local function UpdateTracker(debugMode)
                     tagText = " (" .. info.questTag .. ")"
                 end
 
+                -- 1. 퀘스트 제목 (이제 우측에 버튼이 없으므로 전체 너비 298 사용)
                 local titleLine = GetLine(lineIdx)
                 titleLine:ClearAllPoints()
+                titleLine:SetWidth(288)
+                titleLine:SetFont(DEFAULT_FONT_FILE, FONT_SIZE, "")
                 titleLine:SetPoint("TOPLEFT", f, "TOPLEFT", 8, yOffset)
 
                 if isComplete then
@@ -233,8 +273,27 @@ local function UpdateTracker(debugMode)
                     titleLine:SetText(string.format("%s[%d] %s%s|r", hexColor, level, info.title or "", tagText))
                 end
                 titleLine:Show()
+
+                local titleHeight = titleLine:GetStringHeight()
                 lineIdx = lineIdx + 1
-                yOffset = yOffset - 16
+                yOffset = yOffset - (titleHeight + 4)
+
+                -- 2. 내용(목표) 좌측에 아이템 버튼 배치
+                local objStartY = yOffset
+                if hasUseItem then
+                    local btn = GetItemButton(btnIdx)
+                    btn:ClearAllPoints()
+                    btn:SetPoint("TOPLEFT", f, "TOPLEFT", 16, objStartY)
+                    btn.icon:SetTexture(itemIcon)
+                    btn.itemLink = itemLink
+                    btn:SetAttribute("item", itemLink)
+                    btn:Show()
+                    btnIdx = btnIdx + 1
+                end
+
+                -- 3. 퀘스트 목표 텍스트 (아이콘이 있으면 우측 x=44로 들여쓰기)
+                local objX = 44
+                local objWidth = 252
 
                 local objectives = C_QuestLog.GetQuestObjectives(info.questID)
                 if objectives then
@@ -242,8 +301,9 @@ local function UpdateTracker(debugMode)
                         if obj.text then
                             local objLine = GetLine(lineIdx)
                             objLine:ClearAllPoints()
-                            objLine:SetWidth(240) -- 들여쓰기(16px)를 고려한 너비 조정
-                            objLine:SetPoint("TOPLEFT", f, "TOPLEFT", 16, yOffset)
+                            objLine:SetFont(DEFAULT_FONT_FILE, OBJ_FONT_SIZE, "") -- 내용만 12px로 축소
+                            objLine:SetWidth(objWidth)
+                            objLine:SetPoint("TOPLEFT", f, "TOPLEFT", objX, yOffset)
                             if obj.finished then
                                 objLine:SetText("|cff888888- " .. obj.text .. "|r")
                             else
@@ -256,6 +316,15 @@ local function UpdateTracker(debugMode)
                         end
                     end
                 end
+
+                -- 목표가 1줄이라 텍스트 높이가 아이콘(24px)보다 작을 경우, 다음 퀘스트와 겹치지 않게 최소 높이 확보
+                if hasUseItem then
+                    local minBottomY = objStartY - 26
+                    if yOffset > minBottomY then
+                        yOffset = minBottomY
+                    end
+                end
+
                 yOffset = yOffset - 6
             end
         end
@@ -264,6 +333,8 @@ local function UpdateTracker(debugMode)
     if foundCount == 0 then
         local emptyLine = GetLine(lineIdx)
         emptyLine:ClearAllPoints()
+        emptyLine:SetWidth(288)
+        emptyLine:SetFont(DEFAULT_FONT_FILE, FONT_SIZE, "")
         emptyLine:SetPoint("TOPLEFT", f, "TOPLEFT", 8, yOffset)
         emptyLine:SetText("|cff999999현재 지역에서 진행/완료할 퀘스트 없음|r")
         emptyLine:Show()
@@ -278,14 +349,20 @@ SLASH_MYZONETRACKER1 = "/mzt"
 SlashCmdList["MYZONETRACKER"] = function()
     UpdateTracker(true)
 end
+
 -- 이벤트 등록
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 f:RegisterEvent("QUEST_LOG_UPDATE")
+f:RegisterEvent("PLAYER_REGEN_ENABLED") -- 전투 종료 시 보류된 UI 갱신
 f:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_ENTERING_WORLD" then
         HideDefaultTracker()
         C_Timer.After(2.0, function() UpdateTracker(false) end)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if f.pendingUpdate then
+            UpdateTracker(false)
+        end
     else
         UpdateTracker(false)
     end
