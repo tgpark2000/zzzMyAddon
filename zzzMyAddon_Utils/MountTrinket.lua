@@ -248,57 +248,18 @@ end
 -- ==========================================
 -- 8. 패드 모드 시 장비 관리창 세트 목록 강제 복구 및 색상 강조
 -- ==========================================
-local ZZZ_RED_SETS = { ["zzz_평상시"] = true, ["zzz_사막탑승"] = true }
-
-local function ColorizeZzzEquipmentSets(pane)
-	if not pane or not pane.ScrollBox then return end
-	pane.ScrollBox:ForEachFrame(function(btn)
-		if btn.text and ZZZ_RED_SETS[btn.text:GetText()] then
-			btn.text:SetTextColor(1, 0.2, 0.2)
-		end
-	end)
-end
-
-local function FixEquipmentManagerLayout()
-	local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
-	if not pane or not pane:IsShown() then return end
-
-	if ns.IsGamepadActive and ns.IsGamepadActive() and not InCombatLockdown() then
-		pane:SetWidth(196)
-		if pane.ScrollBox then
-			pane.ScrollBox:ClearAllPoints()
-			pane.ScrollBox:SetPoint("TOPLEFT", pane, "TOPLEFT", 4, -4)
-			pane.ScrollBox:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -24, 4)
-		end
-		if pane.ScrollBar then
-			pane.ScrollBar:ClearAllPoints()
-			pane.ScrollBar:SetPoint("TOPLEFT", pane.ScrollBox, "TOPRIGHT", 4, 0)
-			pane.ScrollBar:SetPoint("BOTTOMLEFT", pane.ScrollBox, "BOTTOMRIGHT", 4, 0)
-		end
-
-		if pane.Update then pane:Update() end
-	end
-	ColorizeZzzEquipmentSets(pane)
-end
-
-local eqFixFrame = CreateFrame("Frame")
-eqFixFrame:RegisterEvent("PLAYER_LOGIN")
-eqFixFrame:RegisterEvent("EQUIPMENT_SETS_CHANGED")
-eqFixFrame:SetScript("OnEvent", function(_, event)
-	if event == "PLAYER_LOGIN" then
-		local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
-		if not pane then return end
-		pane:HookScript("OnShow", function()
-			C_Timer.After(0, FixEquipmentManagerLayout)
-			C_Timer.After(0.05, FixEquipmentManagerLayout)
-		end)
-		if pane.ScrollBox then
-			hooksecurefunc(pane.ScrollBox, "Update", function()
-				ColorizeZzzEquipmentSets(pane)
-			end)
-		end
-	end
-	C_Timer.After(0.05, FixEquipmentManagerLayout)
+local redNames = { ["zzz_평상시"] = true, ["zzz_사막탑승"] = true }
+local eqHook = CreateFrame("Frame")
+eqHook:RegisterEvent("PLAYER_LOGIN")
+eqHook:SetScript("OnEvent", function()
+    local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
+    if pane and pane.ScrollBox then
+        hooksecurefunc(pane.ScrollBox, "Update", function(box)
+            box:ForEachFrame(function(row)
+                if row.text and redNames[row.text:GetText()] then row.text:SetTextColor(1, 0.2, 0.2) end
+            end)
+        end)
+    end
 end)
 
 -- ==========================================

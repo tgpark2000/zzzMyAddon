@@ -781,17 +781,6 @@ if QuestFrame then
     end)
 end
 
-if EquipmentFlyout_Show then
-    local origEquipmentFlyout_Show = EquipmentFlyout_Show
-    EquipmentFlyout_Show = function(itemButton, ...)
-        if not itemButton then
-            if EquipmentFlyoutFrame then EquipmentFlyoutFrame:Hide() end
-            return
-        end
-        return origEquipmentFlyout_Show(itemButton, ...)
-    end
-end
-
 -- ==========================================
 -- 8. 무기 임시 마부(독) 누락 아이콘 자동 복구
 -- ==========================================
