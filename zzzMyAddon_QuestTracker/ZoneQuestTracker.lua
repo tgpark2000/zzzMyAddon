@@ -42,21 +42,43 @@ local function GetLine(index)
 end
 
 -- 퀘스트 제목 클릭 버튼 풀(Pool) 관리 (무오염 퀘스트 창 오픈 & 선택)
-local function IsQuestWinOpen()
-    return (QuestLogFrame and QuestLogFrame:IsShown())
-        or (WorldMapFrame and WorldMapFrame:IsShown())
-end
-
-local function OpenParentHeader(qID)
-    local hIdx, collapsed = nil, false
+local function OpenAndFocusHeader(questId)
+    if WorldMapFrame and not WorldMapFrame:IsShown() then return end
+    local targetHeaderIdx = nil
+    local curHeaderIdx = nil
     local total = C_QuestLog.GetNumQuestLogEntries()
+
     for i = 1, total do
-        local info = C_QuestLog.GetInfo(i)
-        if info and info.isHeader then
-            hIdx, collapsed = i, info.isCollapsed
-        elseif info and info.questID == qID then
-            if hIdx and collapsed and ExpandQuestHeader then ExpandQuestHeader(hIdx) end
+        local row = C_QuestLog.GetInfo(i)
+        if row and row.isHeader then
+            curHeaderIdx = i
+        elseif row and row.questID == questId then
+            targetHeaderIdx = curHeaderIdx
             break
+        end
+    end
+
+    if not targetHeaderIdx then return end
+
+    for i = total, 1, -1 do
+        local row = C_QuestLog.GetInfo(i)
+        if row and row.isHeader and not row.isCollapsed and CollapseQuestHeader then
+            CollapseQuestHeader(i)
+        end
+    end
+
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local row = C_QuestLog.GetInfo(i)
+        if row and row.isHeader then
+            curHeaderIdx = i
+        elseif row and row.questID == questId then
+            if curHeaderIdx and ExpandQuestHeader then
+                ExpandQuestHeader(curHeaderIdx)
+            end
+            if QuestScrollFrame and QuestScrollFrame.SetVerticalScroll then
+                QuestScrollFrame:SetVerticalScroll(math.max(0, (curHeaderIdx - 2) * 16))
+            end
+            return
         end
     end
 end
@@ -81,7 +103,7 @@ local function GetTitleButton(index)
                     or string.format("|cffffff00|Hquest:%d:%d|h[%s]|h|r", qID, qLevel, qTitle)
                 activeEdit:Insert(link)
             else
-                C_Timer.After(0.08, function() OpenParentHeader(qID) end)
+                C_Timer.After(0.12, function() OpenAndFocusHeader(qID) end)
             end
         end)
         titleButtons[index] = btn
