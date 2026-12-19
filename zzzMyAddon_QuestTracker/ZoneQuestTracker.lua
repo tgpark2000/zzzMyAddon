@@ -93,46 +93,51 @@ local function IsQuestInCurrentZone(questID, isComplete, currentZoneID)
     -- 2. 진행 중인 퀘스트는 '목표(몬스터/오브젝트/아이템) 스폰 위치' 확인
     local clientObjs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
     local hasObjectives = (clientObjs and #clientObjs > 0) or false
-    if quest.Objectives then
-        if quest.Objectives[1] and #quest.Objectives[1] > 0 then
-            hasObjectives = true
-            for _, obj in ipairs(quest.Objectives[1]) do
-                if HasZoneInSpawns(QuestieDB.QueryNPCSingle(obj[1], "spawns"), currentZoneID) then return true end
-            end
+    
+    -- quest.Objectives 대신 항상 QueryQuestSingle로 정확한 DB 원본 조회
+    local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(questID, "objectives")
+    if type(objs) == "table" then
+        -- 몬스터 처치 목표 (objs[1])
+        for _, v in ipairs(objs[1] or {}) do
+            local npcID = type(v) == "table" and v[1] or v
+            if npcID and HasZoneInSpawns(QuestieDB.QueryNPCSingle(npcID, "spawns"), currentZoneID) then return true end
         end
-        if quest.Objectives[2] and #quest.Objectives[2] > 0 then
-            hasObjectives = true
-            for _, obj in ipairs(quest.Objectives[2]) do
-                if HasZoneInSpawns(QuestieDB.QueryObjectSingle(obj[1], "spawns"), currentZoneID) then return true end
-            end
+        -- 오브젝트 상호작용 목표 (objs[2])
+        for _, obj in ipairs(objs[2] or {}) do
+            local objID = type(obj) == "table" and obj[1] or obj
+            if objID and HasZoneInSpawns(QuestieDB.QueryObjectSingle(objID, "spawns"), currentZoneID) then return true end
         end
-        if quest.Objectives[3] and #quest.Objectives[3] > 0 then
-            hasObjectives = true
-            for _, obj in ipairs(quest.Objectives[3]) do
-                local itemId = obj[1]
-                local npcDrops = QuestieDB.QueryItemSingle(itemId, "npcDrops")
+        -- 아이템 수집 목표 (objs[3])
+        for _, obj in ipairs(objs[3] or {}) do
+            local itemID = type(obj) == "table" and obj[1] or obj
+            if itemID then
+                -- 몬스터 드랍 확인
+                local npcDrops = QuestieDB.QueryItemSingle(itemID, "npcDrops")
                 if npcDrops then
-                    for _, npcId in ipairs(npcDrops) do
-                        if HasZoneInSpawns(QuestieDB.QueryNPCSingle(npcId, "spawns"), currentZoneID) then return true end
+                    for _, id in ipairs(npcDrops) do
+                        if HasZoneInSpawns(QuestieDB.QueryNPCSingle(id, "spawns"), currentZoneID) then return true end
                     end
                 end
-                local objDrops = QuestieDB.QueryItemSingle(itemId, "objectDrops")
+                -- 오브젝트(알/상자/수정 등) 드랍 확인
+                local objDrops = QuestieDB.QueryItemSingle(itemID, "objectDrops")
                 if objDrops then
-                    for _, objId in ipairs(objDrops) do
-                        if HasZoneInSpawns(QuestieDB.QueryObjectSingle(objId, "spawns"), currentZoneID) then return true end
+                    for _, id in ipairs(objDrops) do
+                        if HasZoneInSpawns(QuestieDB.QueryObjectSingle(id, "spawns"), currentZoneID) then return true end
                     end
                 end
             end
         end
     end
 
-    -- 목표(사냥/수집)가 아예 없는 순수 대화·탐험 퀘스트일 때만 기본 지역(zoneOrSort)으로 판별
+
+    -- 3. 목표(사냥/수집)가 아예 없는 순수 대화·탐험 퀘스트일 때만 기본 지역(zoneOrSort)으로 판별
     if not hasObjectives and quest.zoneOrSort and quest.zoneOrSort == currentZoneID then
         return true
     end
 
     return false
 end
+
 
 -- 화면 갱신 함수
 local function UpdateTracker(debugMode)
@@ -191,10 +196,12 @@ local function UpdateTracker(debugMode)
             local matched = IsQuestInCurrentZone(info.questID, isComplete, currentZoneID)
 
             if debugMode then
-                local q = QuestieDB.GetQuest(info.questID)
+                local fin = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(info.questID, "finishedBy")
                 local finInfo = "없음"
-                if q and q.Finishes then
-                    finInfo = string.format("NPC:%s / Obj:%s / [1]:%s", tostring(q.Finishes.NPC), tostring(q.Finishes.GameObject), tostring(q.Finishes[1]))
+                if type(fin) == "table" then
+                    local npcStr = fin[1] and table.concat(fin[1], ",") or "없음"
+                    local objStr = fin[2] and table.concat(fin[2], ",") or "없음"
+                    finInfo = string.format("NPC:%s / Obj:%s", npcStr, objStr)
                 end
                 print(string.format(" - [%d] %s | 완료:%s | 매칭:%s | Finishes(%s)", info.questID, info.title, tostring(isComplete), tostring(matched), finInfo))
             end
@@ -235,6 +242,7 @@ local function UpdateTracker(debugMode)
                         if obj.text then
                             local objLine = GetLine(lineIdx)
                             objLine:ClearAllPoints()
+                            objLine:SetWidth(240) -- 들여쓰기(16px)를 고려한 너비 조정
                             objLine:SetPoint("TOPLEFT", f, "TOPLEFT", 16, yOffset)
                             if obj.finished then
                                 objLine:SetText("|cff888888- " .. obj.text .. "|r")
@@ -243,7 +251,8 @@ local function UpdateTracker(debugMode)
                             end
                             objLine:Show()
                             lineIdx = lineIdx + 1
-                            yOffset = yOffset - 14
+                            local textHeight = objLine:GetStringHeight()
+                            yOffset = yOffset - (textHeight + 4)
                         end
                     end
                 end
