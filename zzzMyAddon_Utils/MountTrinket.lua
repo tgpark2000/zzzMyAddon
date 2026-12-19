@@ -66,7 +66,8 @@ local function SaveSet(name, icon)
     end
     if C_EquipmentSet.IgnoreSlotForSave then
         for slot = 1, 19 do
-            local keep = (slot == 13 or slot == 14) or ((slot == 8 or slot == 10) and CheckMountGearAvailable(slot))
+            local keep = (slot == 13 or slot == 14) 
+                or ((slot == 8 or slot == 10) and CheckMountGearAvailable(slot))
             if not keep then
                 C_EquipmentSet.IgnoreSlotForSave(slot)
             end
@@ -116,15 +117,10 @@ local function IsFishingPoleEquipped()
     return itemSubType == "낚싯대" or itemSubType == "낚시대" or itemSubType == "Fishing Poles"
 end
 
-local function SwapToNormalSetOnCombat()
-    if not IsFishingPoleEquipped() then return end
-    if UseSet(SET_NORMAL) then
-        ns.Print("전투 진입: 낚싯대 해제 -> |cffff4444" .. SET_NORMAL .. "|r 장착")
-    end
-end
-
 local function BackupNormalSet()
 	if IsFishingPoleEquipped() then return end
+    local mh = GetInventoryItemID("player", 16)
+    if not mh or IsFishingPoleEquipped() then return end
 	local c13, c14 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
 	if c13 and c14 and not IsMountTrinket(c13) and not IsMountTrinket(c14) then
 		SaveSet(SET_NORMAL, ICON_NORMAL)
@@ -190,7 +186,6 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:SetScript("OnEvent", function(_, event, arg1)
@@ -202,7 +197,6 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		C_Timer.After(0.2, UpdateMountTrinket)
 		return
 	end
-	if event == "PLAYER_REGEN_DISABLED" then SwapToNormalSetOnCombat(); return end
 	if event == "PLAYER_ENTERING_WORLD" then C_Timer.After(1.0, BackupNormalSet) end
 	C_Timer.After(0.25, UpdateMountTrinket)
 end)
@@ -307,3 +301,62 @@ eqFixFrame:SetScript("OnEvent", function(_, event)
 	C_Timer.After(0.05, FixEquipmentManagerLayout)
 end)
 
+-- ==========================================
+-- 낚싯대 착용 중 전투 돌입 시 무기 자동 복구
+-- ==========================================
+local savedMainHand, savedOffHand
+
+-- 클라이언트 버전 호환용 API 래퍼
+local GetItemInfoInstantCompat = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local EquipItemByNameCompat = (C_Item and C_Item.EquipItemByName) or EquipItemByName
+
+-- 주무기(16번)가 낚싯대인지 확인하는 함수
+local function IsFishingPoleEquipped()
+    local mhID = GetInventoryItemID("player", 16)
+    if not mhID or not GetItemInfoInstantCompat then return false end
+    local _, _, _, _, _, classID, subClassID = GetItemInfoInstantCompat(mhID)
+    -- classID 2 = 무기(Weapon), subClassID 20 = 낚싯대(Fishing Pole)
+    return (classID == 2 and subClassID == 20)
+end
+
+-- 평상시 주무기/보조무기 상태 저장
+local function SaveCurrentWeapons()
+    if IsFishingPoleEquipped() then return end -- 낚싯대 착용 중일 때는 덮어쓰지 않음
+
+    local mhID = GetInventoryItemID("player", 16)
+    local ohID = GetInventoryItemID("player", 17)
+    if mhID then
+        savedMainHand = mhID
+        savedOffHand = ohID -- 보조무기가 없으면 nil로 저장 (양손무기 대응)
+    end
+end
+
+-- 기억해 둔 주무기/보조무기 복구
+local function RestoreWeapons()
+    if not IsFishingPoleEquipped() or not EquipItemByNameCompat then return end
+
+    if savedMainHand then
+        EquipItemByNameCompat(savedMainHand, 16)
+    end
+    if savedOffHand then
+        EquipItemByNameCompat(savedOffHand, 17)
+    end
+end
+
+local weaponFrame = CreateFrame("Frame")
+weaponFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+weaponFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+weaponFrame:RegisterEvent("PLAYER_REGEN_DISABLED") -- 전투 돌입 순간
+
+weaponFrame:SetScript("OnEvent", function(self, event, slot)
+    if event == "PLAYER_ENTERING_WORLD" then
+        C_Timer.After(1.0, SaveCurrentWeapons)
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        -- 16번(주무기) 또는 17번(보조무기)이 변경되었을 때만 확인
+        if slot == 16 or slot == 17 then
+            SaveCurrentWeapons()
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        RestoreWeapons()
+    end
+end)
