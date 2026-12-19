@@ -22,7 +22,7 @@ end
 
 -- 텍스트 라인 풀(Pool) 관리
 local FONT_SIZE = 14 -- 원하는 폰트 크기 (기본 12 / 추천 13~14)
-local OBJ_FONT_SIZE = 12 -- 퀘스트 내용(목표) 폰트 크기
+local OBJ_FONT_SIZE = 13 -- 퀘스트 내용(목표) 폰트 크기
 local DEFAULT_FONT_FILE = GameFontNormal:GetFont()
 local lines = {}
 local function GetLine(index)
