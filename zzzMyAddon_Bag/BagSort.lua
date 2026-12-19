@@ -61,7 +61,7 @@ SlashCmdList["MYSORTBAGS"] = function(rawArg)
         ns.Print(string.format("자동 가방 정리가 |cff00ff00활성화|r되었습니다. (%d%% 이하)", zzzMyAddonDB.bagSortThreshold))
         return
     end
-    local pct = tonumber(arg:gsub("%%", ""))
+    local pct = tonumber((arg:gsub("%%", "")))
     if pct and pct >= 0 and pct <= 100 then
         local v = math.floor(pct)
         zzzMyAddonDB.bagSortThreshold, zzzMyAddonDB.lastBagSortThreshold, needsBagSort = v, v, true
