@@ -91,18 +91,23 @@ local function IsQuestInCurrentZone(questID, isComplete, currentZoneID)
     end
 
     -- 2. 진행 중인 퀘스트는 '목표(몬스터/오브젝트/아이템) 스폰 위치' 확인
+    local clientObjs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
+    local hasObjectives = (clientObjs and #clientObjs > 0) or false
     if quest.Objectives then
-        if quest.Objectives[1] then
+        if quest.Objectives[1] and #quest.Objectives[1] > 0 then
+            hasObjectives = true
             for _, obj in ipairs(quest.Objectives[1]) do
                 if HasZoneInSpawns(QuestieDB.QueryNPCSingle(obj[1], "spawns"), currentZoneID) then return true end
             end
         end
-        if quest.Objectives[2] then
+        if quest.Objectives[2] and #quest.Objectives[2] > 0 then
+            hasObjectives = true
             for _, obj in ipairs(quest.Objectives[2]) do
                 if HasZoneInSpawns(QuestieDB.QueryObjectSingle(obj[1], "spawns"), currentZoneID) then return true end
             end
         end
-        if quest.Objectives[3] then
+        if quest.Objectives[3] and #quest.Objectives[3] > 0 then
+            hasObjectives = true
             for _, obj in ipairs(quest.Objectives[3]) do
                 local itemId = obj[1]
                 local npcDrops = QuestieDB.QueryItemSingle(itemId, "npcDrops")
@@ -121,7 +126,8 @@ local function IsQuestInCurrentZone(questID, isComplete, currentZoneID)
         end
     end
 
-    if quest.zoneOrSort and quest.zoneOrSort == currentZoneID then
+    -- 목표(사냥/수집)가 아예 없는 순수 대화·탐험 퀘스트일 때만 기본 지역(zoneOrSort)으로 판별
+    if not hasObjectives and quest.zoneOrSort and quest.zoneOrSort == currentZoneID then
         return true
     end
 
