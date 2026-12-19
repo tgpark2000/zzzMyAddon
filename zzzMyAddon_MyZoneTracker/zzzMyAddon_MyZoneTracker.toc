@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Quest Tracker
+## Notes: Current Zone Quest Tracker (Questie DB)
+## Dependencies: zzzMyAddon, Questie
+
+ZoneQuestTracker.lua
