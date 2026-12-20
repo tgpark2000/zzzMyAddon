@@ -122,8 +122,11 @@ C_Timer.NewTicker(0.5, function()
     end
 end)
 
+-- 수정 후
 SLASH_ZZZPIN1 = "/좌표"
 SLASH_ZZZPIN2 = "/pin"
+SLASH_ZZZPIN3 = "/way"
+
 
 SlashCmdList["ZZZPIN"] = function(msg)
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
@@ -161,25 +164,31 @@ SlashCmdList["ZZZPIN"] = function(msg)
         return
     end
 
-    -- 4. 대기열 추가 (/좌표 추가 ...)
-    local addParam = msg:match("^추가%s+(.+)$") or msg:match("^add%s+(.+)$")
-    if addParam then
-        local item = ParseWaypointArgs(addParam)
+    -- 4. 새로운 단일 핀으로 덮어쓰기 (/좌표 새핀 X Y, /way new X Y)
+    local newParam = msg:match("^새핀%s+(.+)$") or msg:match("^덮어쓰기%s+(.+)$") or msg:match("^new%s+(.+)$")
+    if newParam then
+        local item = ParseWaypointArgs(newParam)
         if not item then return end
-        waypointQueue[#waypointQueue + 1] = item
-        if #waypointQueue == 1 then SetActivePin(item) end
-        ns.Print(string.format("%s (%.1f, %.1f) 핀 등록 (#%d)", item.zoneName, item.x, item.y, #waypointQueue))
+        waypointQueue = { item }
+        zzzMyAddonCharDB.waypoints = waypointQueue
+        SetActivePin(item)
+        ns.Print(string.format("%s (%.1f, %.1f)%s 새 핀 설정", item.zoneName, item.x, item.y, FormatNoteSuffix(item)))
         return
     end
 
-    -- 5. 단일 핀 즉시 찍기 (/좌표 X Y)
-    local item = ParseWaypointArgs(msg)
+    -- 5. 좌표 입력 시 대기열에 자동 등록 (기존 '추가' 키워드도 호환)
+    local coordInput = msg:match("^추가%s+(.+)$") or msg:match("^add%s+(.+)$") or msg
+    local item = ParseWaypointArgs(coordInput)
     if not item then
-        ns.Print("사용법: /좌표 [지역] X Y | 추가 | 다음 | 초기화")
+        ns.Print("사용법: /좌표 [지역] X Y [메모] | 새핀 | 다음 | 초기화")
         return
     end
-    waypointQueue = { item }
-    zzzMyAddonCharDB.waypoints = waypointQueue
-    SetActivePin(item)
-    ns.Print(string.format("%s (%.1f, %.1f) 핀 설정", item.zoneName, item.x, item.y))
+
+    waypointQueue[#waypointQueue + 1] = item
+    if #waypointQueue == 1 then
+        SetActivePin(item)
+        ns.Print(string.format("%s (%.1f, %.1f)%s 핀 설정", item.zoneName, item.x, item.y, FormatNoteSuffix(item)))
+    else
+        ns.Print(string.format("%s (%.1f, %.1f)%s 대기열 등록 (#%d)", item.zoneName, item.x, item.y, FormatNoteSuffix(item), #waypointQueue))
+    end
 end
