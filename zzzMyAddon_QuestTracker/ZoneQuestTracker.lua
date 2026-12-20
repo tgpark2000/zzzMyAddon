@@ -115,7 +115,7 @@ local itemButtons = {}
 local function GetItemButton(index)
     if not itemButtons[index] then
         local btn = CreateFrame("Button", "MyZoneTrackerItemBtn" .. index, f, "SecureActionButtonTemplate")
-        btn:SetSize(24, 24)
+        btn:SetSize(32, 32)
         btn:RegisterForClicks("AnyUp", "AnyDown") -- 최신 클라이언트 호환 클릭 등록
         btn:SetAttribute("type", "item")
 
@@ -194,9 +194,15 @@ local function IsQuestInCurrentZone(questID, isComplete, currentZoneID)
     -- 2. 진행 중인 퀘스트는 '목표(몬스터/오브젝트/아이템) 스폰 위치' 확인
     local clientObjs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
     local hasObjectives = (clientObjs and #clientObjs > 0) or false
+
+    -- 0. 퀘스트 자체 소속 지역(zoneOrSort)이 현재 지역과 일치하면 무조건 표시 (필드/던전 공통)
+    if quest.zoneOrSort and quest.zoneOrSort > 0 and quest.zoneOrSort == currentZoneID then
+        return true
+    end
     
     -- quest.Objectives 대신 항상 QueryQuestSingle로 정확한 DB 원본 조회
     local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(questID, "objectives")
+
     if type(objs) == "table" then
         -- 몬스터 처치 목표 (objs[1])
         for _, v in ipairs(objs[1] or {}) do
@@ -271,7 +277,17 @@ local function UpdateTracker(debugMode)
     end
 
     local uiMapID = C_Map.GetBestMapForUnit("player")
-    local currentZoneID = uiMapID and ZoneDB:GetAreaIdByUiMapId(uiMapID)
+    local currentZoneID = nil
+    local checkMapID = uiMapID
+    while checkMapID and checkMapID > 0 do
+        local mapped = ZoneDB:GetAreaIdByUiMapId(checkMapID)
+        if mapped and mapped > 0 then
+            currentZoneID = mapped
+            break
+        end
+        local mapInfo = C_Map.GetMapInfo(checkMapID)
+        checkMapID = mapInfo and mapInfo.parentMapID
+    end
 
     local inInstance, instanceType = IsInInstance()
     if inInstance and (instanceType == "party" or instanceType == "raid") then
@@ -304,12 +320,43 @@ local function UpdateTracker(debugMode)
 
     local numEntries = C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries() or 0
     local foundCount = 0
+    local currentHeaderName = ""
+    local realZone = GetRealZoneText() or ""
+    local subZone = GetSubZoneText() or ""
+    local subZoneAreaID = nil
+    if subZone ~= "" and ZoneDB then
+        local tbl = (ZoneDB.private and ZoneDB.private.subZoneToParentZone) or ZoneDB.subZoneToParentZone
+        if tbl then
+            subZoneAreaID = tbl[subZone]
+        end
+    end
 
     for i = 1, numEntries do
         local info = C_QuestLog.GetInfo(i)
-        if info and not info.isHeader and info.questID and info.questID > 0 then
+        if info and info.isHeader then
+            currentHeaderName = info.title or ""
+        elseif info and not info.isHeader and info.questID and info.questID > 0 then
             local isComplete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID) or false
-            local matched = IsQuestInCurrentZone(info.questID, isComplete, currentZoneID)
+            local matched = false
+
+            if inInstance then
+                -- 던전/공격대 내부에서는 오직 현재 인스턴스 소속 퀘스트만 표시
+                matched = IsQuestInCurrentZone(info.questID, isComplete, currentZoneID)
+            else
+                -- 필드에서는 현재 지역 + 퀘스트 로그 헤더 + 현재 지도에 핀이 찍힌 비(非)인스턴스 퀘스트 포함
+                local headerMatched = (not isComplete) and (
+                    (currentHeaderName == realZone)
+                    or (subZone ~= "" and currentHeaderName == subZone)
+                )
+                local onMapNonInstance = (not isComplete)
+                    and C_QuestLog.IsOnMap and C_QuestLog.IsOnMap(info.questID)
+                    and not (ZoneDB and ZoneDB.instanceIdToAreaId and tContains(ZoneDB.instanceIdToAreaId, QuestieDB.QueryQuestSingle(info.questID, "zoneOrSort")))
+
+                matched = headerMatched
+                    or onMapNonInstance
+                    or IsQuestInCurrentZone(info.questID, isComplete, currentZoneID)
+                    or (subZoneAreaID and IsQuestInCurrentZone(info.questID, isComplete, subZoneAreaID))
+            end
 
             if matched then
                 foundCount = foundCount + 1
@@ -325,62 +372,61 @@ local function UpdateTracker(debugMode)
                 local color = GetQuestDifficultyColor(level)
                 local hexColor = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
 
+                local tagInfo = C_QuestLog.GetQuestTagInfo and C_QuestLog.GetQuestTagInfo(info.questID)
                 local tagText = ""
-                if C_QuestLog.GetQuestTagInfo then
-                    local tagInfo = C_QuestLog.GetQuestTagInfo(info.questID)
-                    if tagInfo and tagInfo.tagName then
-                        tagText = " (" .. tagInfo.tagName .. ")"
-                    end
-                elseif info.questTag then
-                    tagText = " (" .. info.questTag .. ")"
+
+                local levelPlus = ""
+                local tagID = tagInfo and tagInfo.tagID
+                local rawTag = (tagInfo and tagInfo.tagName) or info.questTag or ""
+
+                if rawTag == "던전" or rawTag == "Dungeon" or tagID == 81 then
+                    levelPlus = "D"
+                elseif rawTag == "정예" or rawTag == "공격대" or rawTag == "영웅"
+                    or rawTag == "Elite" or rawTag == "Raid" or rawTag == "Heroic"
+                    or tagID == 1 or tagID == 62 or tagID == 85 then
+                    levelPlus = "+"
                 end
 
-                -- 1. 퀘스트 제목 (이제 우측에 버튼이 없으므로 전체 너비 298 사용)
+                local questTopY = yOffset
+                local textLeftX = 8
+                local textMaxW  = 288
+
+                if hasUseItem then
+                    local itemBtn = GetItemButton(btnIdx)
+                    itemBtn:ClearAllPoints()
+                    itemBtn:SetPoint("TOPRIGHT", f, "TOPLEFT", -4, questTopY)
+                    itemBtn.icon:SetTexture(itemIcon)
+                    itemBtn.itemLink = itemLink
+                    itemBtn:SetAttribute("item", itemLink)
+                    itemBtn:Show()
+                    btnIdx = btnIdx + 1
+                end
+
                 local titleLine = GetLine(lineIdx)
                 titleLine:ClearAllPoints()
-                titleLine:SetWidth(288)
+                titleLine:SetWidth(textMaxW)
                 titleLine:SetFont(DEFAULT_FONT_FILE, FONT_SIZE, "")
-                titleLine:SetPoint("TOPLEFT", f, "TOPLEFT", 8, yOffset)
-
+                titleLine:SetPoint("TOPLEFT", f, "TOPLEFT", textLeftX, yOffset)
                 if isComplete then
-                    titleLine:SetText(string.format("%s[%d] %s%s |cff00ff00(완료)|r", hexColor, level, info.title or "", tagText))
+                    titleLine:SetText(string.format("%s[%d%s] %s%s |cff00ff00(완료)|r", hexColor, level, levelPlus, info.title or "", tagText))
                 else
-                    titleLine:SetText(string.format("%s[%d] %s%s|r", hexColor, level, info.title or "", tagText))
+                    titleLine:SetText(string.format("%s[%d%s] %s%s|r", hexColor, level, levelPlus, info.title or "", tagText))
                 end
                 titleLine:Show()
 
                 local titleHeight = titleLine:GetStringHeight()
-
                 local tBtn = GetTitleButton(titleBtnIdx)
                 tBtn:ClearAllPoints()
-                tBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 6, yOffset + 2)
-                tBtn:SetSize(288, titleHeight + 4)
+                tBtn:SetPoint("TOPLEFT", f, "TOPLEFT", textLeftX - 2, yOffset + 2)
+                tBtn:SetSize(textMaxW, titleHeight + 4)
                 tBtn.questLogIndex = i
                 tBtn.questID = info.questID
                 tBtn.questLevel = level
                 tBtn.questTitle = info.title or ""
                 tBtn:Show()
                 titleBtnIdx = titleBtnIdx + 1
-
                 lineIdx = lineIdx + 1
                 yOffset = yOffset - (titleHeight + 4)
-
-                -- 2. 내용(목표) 좌측에 아이템 버튼 배치
-                local objStartY = yOffset
-                if hasUseItem then
-                    local btn = GetItemButton(btnIdx)
-                    btn:ClearAllPoints()
-                    btn:SetPoint("TOPLEFT", f, "TOPLEFT", 16, objStartY)
-                    btn.icon:SetTexture(itemIcon)
-                    btn.itemLink = itemLink
-                    btn:SetAttribute("item", itemLink)
-                    btn:Show()
-                    btnIdx = btnIdx + 1
-                end
-
-                -- 3. 퀘스트 목표 텍스트 (아이콘이 있으면 우측 x=44로 들여쓰기)
-                local objX = 44
-                local objWidth = 252
 
                 local objectives = C_QuestLog.GetQuestObjectives(info.questID)
                 if objectives then
@@ -388,9 +434,9 @@ local function UpdateTracker(debugMode)
                         if obj.text then
                             local objLine = GetLine(lineIdx)
                             objLine:ClearAllPoints()
-                            objLine:SetFont(DEFAULT_FONT_FILE, OBJ_FONT_SIZE, "") -- 내용만 12px로 축소
-                            objLine:SetWidth(objWidth)
-                            objLine:SetPoint("TOPLEFT", f, "TOPLEFT", objX, yOffset)
+                            objLine:SetFont(DEFAULT_FONT_FILE, OBJ_FONT_SIZE, "")
+                            objLine:SetWidth(textMaxW - 10)
+                            objLine:SetPoint("TOPLEFT", f, "TOPLEFT", textLeftX + 10, yOffset)
                             if obj.finished then
                                 objLine:SetText("|cff888888- " .. obj.text .. "|r")
                             else
@@ -404,11 +450,10 @@ local function UpdateTracker(debugMode)
                     end
                 end
 
-                -- 목표가 1줄이라 텍스트 높이가 아이콘(24px)보다 작을 경우, 다음 퀘스트와 겹치지 않게 최소 높이 확보
                 if hasUseItem then
-                    local minBottomY = objStartY - 26
-                    if yOffset > minBottomY then
-                        yOffset = minBottomY
+                    local iconBottom = questTopY - 34
+                    if yOffset > iconBottom then
+                        yOffset = iconBottom
                     end
                 end
 
