@@ -395,6 +395,24 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
         end
     end
 
+    -- 3-1. 트리거/이벤트 목표(objs[4]) 좌표 확인
+    if type(objs) == "table" and type(objs[4]) == "table" then
+        for _, trig in ipairs(objs[4]) do
+            local spawns = (type(trig) == "table") and (trig.spawns or trig[2])
+            if spawns and HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py) then
+                return true
+            end
+        end
+    end
+
+    -- 4. DB 목표 데이터가 아예 비어 있는 특수/커스텀 퀘스트일 때만 소속 지역으로 표시
+    local hasAnyDBObj = type(objs) == "table" and (
+        #(objs[1] or {}) > 0 or #(objs[2] or {}) > 0 or #(objs[3] or {}) > 0 or #(objs[4] or {}) > 0
+    )
+    if (not hasObjectives or not hasAnyDBObj) and quest.zoneOrSort and validZoneSet[quest.zoneOrSort] then
+        return true
+    end
+
     -- 4. 목표가 없는 순수 대화·탐험 퀘스트일 때 기본 지역으로 판별
     if not hasObjectives and quest.zoneOrSort and validZoneSet[quest.zoneOrSort] then
         return true
