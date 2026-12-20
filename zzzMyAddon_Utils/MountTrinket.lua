@@ -127,6 +127,15 @@ local function BackupNormalSet()
 	end
 end
 
+local function NeedsNormalRestore()
+    local t1, t2 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
+    if t1 == 11122 or t1 == 274648 or t2 == 11122 or t2 == 274648 then return true end
+    for _, slot in ipairs({ 8, 10 }) do
+        if HasMountEnchant(slot, GetInventoryItemLink("player", slot)) then return true end
+    end
+    return false
+end
+
 local pendingUpdate = false
 local function UpdateMountTrinket()
 	if InCombatLockdown() then pendingUpdate = true; return end
@@ -175,7 +184,9 @@ local function UpdateMountTrinket()
 			end
 		end
 	else
-		UseSet(SET_NORMAL)
+		if NeedsNormalRestore() then
+            UseSet(SET_NORMAL)
+        end
 	end
 end
 
@@ -189,6 +200,9 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:SetScript("OnEvent", function(_, event, arg1)
+	if event == "ZONE_CHANGED_NEW_AREA" and not IsMounted() then
+	    return
+	end
 	if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 and arg1 <= 19 then
 		if not IsMounted() then BackupNormalSet() end
 		return
