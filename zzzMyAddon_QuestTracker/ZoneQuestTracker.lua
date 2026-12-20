@@ -5,11 +5,94 @@ local QuestieDB, ZoneDB
 local f = CreateFrame("Frame", "MyZoneTrackerFrame", UIParent, "BackdropTemplate")
 f:SetSize(300, 400)
 f:SetPoint("TOPRIGHT", Minimap, "BOTTOMRIGHT", 20, -25)
-f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", tile = true, tileSize = 16 })
-f:SetBackdropColor(0, 0, 0, 0) -- 완전 투명 배경    
+f:SetBackdrop({
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+})
+f:SetBackdropColor(0, 0, 0, 0)       -- 기본 완전 투명 배경
+f:SetBackdropBorderColor(0, 0, 0, 0) -- 기본 완전 투명 테두리
+
+-- 배경 표시 상태 제어 함수
+local function SetTrackerHighlight(show)
+    if show then
+        f:SetBackdropColor(0, 0, 0, 0.55)
+        f:SetBackdropBorderColor(0.6, 0.8, 1.0, 0.8)
+    else
+        f:SetBackdropColor(0, 0, 0, 0)
+        f:SetBackdropBorderColor(0, 0, 0, 0)
+    end
+end
+
+-- 드래그 이동 설정 (Shift + 좌클릭 드래그)
+f:SetMovable(true)
+f:SetClampedToScreen(true)
+f:EnableMouse(true)
+f:RegisterForDrag("LeftButton")
+
+-- 마우스가 추적창 위에 있을 때 Shift 키 상태에 따라 반투명 배경 토글
+f:SetScript("OnEnter", function(self)
+    self.isMouseOver = true
+    if not InCombatLockdown() and IsShiftKeyDown() then
+        SetTrackerHighlight(true)
+    end
+end)
+
+f:SetScript("OnLeave", function(self)
+    self.isMouseOver = false
+    if not self.isDragging then
+        SetTrackerHighlight(false)
+    end
+end)
+
+f:RegisterEvent("MODIFIER_STATE_CHANGED")
+
+f:SetScript("OnDragStart", function(self)
+    if not InCombatLockdown() and IsShiftKeyDown() then
+        self.isDragging = true
+        SetTrackerHighlight(true)
+        self:StartMoving()
+    end
+end)
+
+f:SetScript("OnDragStop", function(self)
+    self.isDragging = false
+    self:StopMovingOrSizing()
+    if not (self.isMouseOver and IsShiftKeyDown()) then
+        SetTrackerHighlight(false)
+    end
+
+    local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
+    zzzMyAddonCharDB = zzzMyAddonCharDB or {}
+    zzzMyAddonCharDB.trackerPos = {
+        point = point,
+        relativePoint = relativePoint,
+        x = xOfs,
+        y = yOfs,
+    }
+end)
+
+-- 캐릭터별 저장된 위치 불러오기 및 초기화 함수
+local function RestoreTrackerPosition()
+    if zzzMyAddonCharDB and zzzMyAddonCharDB.trackerPos then
+        local pos = zzzMyAddonCharDB.trackerPos
+        f:ClearAllPoints()
+        f:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
+    end
+end
+
+local function ResetTrackerPosition()
+    if zzzMyAddonCharDB then
+        zzzMyAddonCharDB.trackerPos = nil
+    end
+    f:ClearAllPoints()
+    f:SetPoint("TOPRIGHT", Minimap, "BOTTOMRIGHT", 20, -25)
+    print("|cff00ccff[MZT]|r 현재 캐릭터의 추적창 위치가 기본값으로 초기화되었습니다.")
+end
 
 -- 필드에서 좌표 반경 내 목표를 띄울 기준 거리 (지도 좌표 0~100 기준, 15 = 15% 반경)
-local NEARBY_RADIUS = 15.0
+local NEARBY_RADIUS = 12.0
 
 -- 블리자드 기본 추적창 숨기기
 local function HideDefaultTracker()
@@ -219,6 +302,34 @@ local function CheckEntitiesInZone(entityList, isObject, validZoneSet, isField, 
     return false
 end
 
+-- 개별 목표(몬스터/오브젝트/아이템)가 현재 유효 지역이나 반경 내에 있는지 확인
+local function IsSingleObjectiveInZone(objType, id, validZoneSet, isField, playerUiMapID, px, py)
+    if not id then return false end
+    if objType == "monster" then
+        return HasValidSpawns(QuestieDB.QueryNPCSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py)
+    elseif objType == "object" then
+        return HasValidSpawns(QuestieDB.QueryObjectSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py)
+    elseif objType == "item" then
+        local npcDrops = QuestieDB.QueryItemSingle(id, "npcDrops")
+        if npcDrops then
+            for _, npcID in ipairs(npcDrops) do
+                if HasValidSpawns(QuestieDB.QueryNPCSingle(npcID, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
+                    return true
+                end
+            end
+        end
+        local objDrops = QuestieDB.QueryItemSingle(id, "objectDrops")
+        if objDrops then
+            for _, objID in ipairs(objDrops) do
+                if HasValidSpawns(QuestieDB.QueryObjectSingle(objID, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- Questie DB에서 해당 퀘스트가 현재 위치/지역에 표시되어야 하는지 판별
 local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isField, playerUiMapID, px, py)
     if not QuestieDB or not ZoneDB then return false end
@@ -244,50 +355,41 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
         return false
     end
 
-    -- 2. 퀘스트 자체 소속 지역(zoneOrSort)이 유효 지역 집합과 일치하면 즉시 표시
-    if quest.zoneOrSort and quest.zoneOrSort > 0 and validZoneSet[quest.zoneOrSort] then
-        return true
-    end
-
-    -- 3. 목표(몬스터/오브젝트/아이템) 스폰 위치 및 필드 좌표 반경 확인
+    -- 3. 미완료된 목표(몬스터/오브젝트/아이템)의 스폰 위치 및 필드 좌표 반경 확인
     local clientObjs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
     local hasObjectives = (clientObjs and #clientObjs > 0) or false
     local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(questID, "objectives")
 
     if type(objs) == "table" then
-        -- 몬스터 처치 목표 (objs[1])
+        -- Questie DB 목표를 클라이언트 목표 표시 순서(몬스터 -> 오브젝트 -> 아이템)대로 평탄화
+        local flatDBObjs = {}
         for _, v in ipairs(objs[1] or {}) do
-            local npcID = type(v) == "table" and v[1] or v
-            if npcID and HasValidSpawns(QuestieDB.QueryNPCSingle(npcID, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
-                return true
-            end
+            local id = type(v) == "table" and v[1] or v
+            if id then table.insert(flatDBObjs, { type = "monster", id = id }) end
         end
-        -- 오브젝트 상호작용 목표 (objs[2])
-        for _, obj in ipairs(objs[2] or {}) do
-            local objID = type(obj) == "table" and obj[1] or obj
-            if objID and HasValidSpawns(QuestieDB.QueryObjectSingle(objID, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
-                return true
-            end
+        for _, v in ipairs(objs[2] or {}) do
+            local id = type(v) == "table" and v[1] or v
+            if id then table.insert(flatDBObjs, { type = "object", id = id }) end
         end
-        -- 아이템 수집 목표 (objs[3])
-        for _, obj in ipairs(objs[3] or {}) do
-            local itemID = type(obj) == "table" and obj[1] or obj
-            if itemID then
-                local npcDrops = QuestieDB.QueryItemSingle(itemID, "npcDrops")
-                if npcDrops then
-                    for _, id in ipairs(npcDrops) do
-                        if HasValidSpawns(QuestieDB.QueryNPCSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
-                            return true
-                        end
+        for _, v in ipairs(objs[3] or {}) do
+            local id = type(v) == "table" and v[1] or v
+            if id then table.insert(flatDBObjs, { type = "item", id = id }) end
+        end
+
+        -- 클라이언트 목표 수와 DB 목표 수가 일치하면 '미완료(not finished)' 목표만 위치 검사
+        if clientObjs and #clientObjs == #flatDBObjs then
+            for idx, dbObj in ipairs(flatDBObjs) do
+                if not clientObjs[idx].finished then
+                    if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py) then
+                        return true
                     end
                 end
-                local objDrops = QuestieDB.QueryItemSingle(itemID, "objectDrops")
-                if objDrops then
-                    for _, id in ipairs(objDrops) do
-                        if HasValidSpawns(QuestieDB.QueryObjectSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
-                            return true
-                        end
-                    end
+            end
+        else
+            -- 목표 개수가 다른 특수 퀘스트(평판, 탐험 등 혼합)는 기존처럼 전체 목표 검사
+            for _, dbObj in ipairs(flatDBObjs) do
+                if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py) then
+                    return true
                 end
             end
         end
@@ -402,13 +504,10 @@ local function UpdateTracker(debugMode)
             if isDungeonOrRaid then
                 matched = IsQuestValidForLocation(info.questID, isComplete, validZoneSet, false, nil, nil, nil)
             else
-                local headerMatched = (not isComplete) and (
-                    (currentHeaderName == realZone)
-                    or (subZone ~= "" and currentHeaderName == subZone)
-                )
-                matched = headerMatched
-                    or IsQuestValidForLocation(info.questID, isComplete, validZoneSet, true, uiMapID, px, py)
+                -- 헤더 이름 일치(headerMatched)를 제외하고 실제 목표/완료 위치 기준으로만 판별
+                matched = IsQuestValidForLocation(info.questID, isComplete, validZoneSet, true, uiMapID, px, py)
             end
+
 
             if matched then
                 foundCount = foundCount + 1
@@ -551,11 +650,17 @@ C_Timer.NewTicker(2.0, function()
     end
 end)
 
--- 슬래시 명령어 (/mzt) 등록
+-- 슬래시 명령어 (/mzt, /mzt reset) 등록
 SLASH_MYZONETRACKER1 = "/mzt"
-SlashCmdList["MYZONETRACKER"] = function()
-UpdateTracker(true)
+SlashCmdList["MYZONETRACKER"] = function(msg)
+    msg = (msg or ""):lower():trim()
+    if msg == "reset" or msg == "초기화" then
+        ResetTrackerPosition()
+    else
+        UpdateTracker(true)
+    end
 end
+
 -- 이벤트 등록
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
@@ -564,14 +669,22 @@ f:RegisterEvent("ZONE_CHANGED_INDOORS")
 f:RegisterEvent("QUEST_LOG_UPDATE")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:SetScript("OnEvent", function(self, event)
-if event == "PLAYER_ENTERING_WORLD" then
-HideDefaultTracker()
-C_Timer.After(2.0, function() UpdateTracker(false) end)
-elseif event == "PLAYER_REGEN_ENABLED" then
-if f.pendingUpdate then
-UpdateTracker(false)
-end
-else
-UpdateTracker(false)
-end
+    if event == "MODIFIER_STATE_CHANGED" then
+        if self.isDragging then return end
+        if self.isMouseOver and not InCombatLockdown() and IsShiftKeyDown() then
+            SetTrackerHighlight(true)
+        else
+            SetTrackerHighlight(false)
+        end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        HideDefaultTracker()
+        RestoreTrackerPosition()
+        C_Timer.After(2.0, function() UpdateTracker(false) end)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if f.pendingUpdate then
+            UpdateTracker(false)
+        end
+    else
+        UpdateTracker(false)
+    end
 end)
