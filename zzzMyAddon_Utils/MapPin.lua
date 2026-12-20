@@ -122,11 +122,98 @@ C_Timer.NewTicker(0.5, function()
     end
 end)
 
--- 수정 후
+-- =========================================================================
+-- 3. 멀티라인 일괄 붙여넣기 팝업 UI
+-- =========================================================================
+local pasteWin = nil
+
+local function ShowWaypointPasteUI()
+    if not pasteWin then
+        local f = CreateFrame("Frame", "zzzMyAddonWayPasteUI", UIParent, "BasicFrameTemplateWithInset")
+        f:SetSize(420, 260)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("DIALOG")
+        f:EnableMouse(true)
+        f:SetMovable(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        tinsert(UISpecialFrames, "zzzMyAddonWayPasteUI")
+
+        f.TitleText:SetText("좌표 일괄 붙여넣기 (/way)")
+
+        local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", 14, -32)
+        sf:SetPoint("BOTTOMRIGHT", -32, 42)
+
+        local eb = CreateFrame("EditBox", nil, sf)
+        eb:SetMultiLine(true)
+        eb:SetFontObject(ChatFontNormal)
+        eb:SetWidth(365)
+        eb:SetAutoFocus(true)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        sf:SetScrollChild(eb)
+        f.editBox = eb
+
+        -- 배경 클릭 시에도 입력창 포커스 유지
+        sf:EnableMouse(true)
+        sf:SetScript("OnMouseDown", function() eb:SetFocus() end)
+
+        local btnAdd = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        btnAdd:SetSize(110, 24)
+        btnAdd:SetPoint("BOTTOMRIGHT", -14, 12)
+        btnAdd:SetText("일괄 등록")
+        btnAdd:SetScript("OnClick", function()
+            local rawText = eb:GetText() or ""
+            local count = 0
+            for line in rawText:gmatch("[^\r\n]+") do
+                local trimmed = strtrim(line)
+                if trimmed ~= "" then
+                    -- 앞의 /way, /좌표, /pin 접두사가 있으면 제거하고 좌표만 추출
+                    local body = trimmed:gsub("^/[wW][aA][yY]%s+", "")
+                                        :gsub("^/[pP][iI][nN]%s+", "")
+                                        :gsub("^/좌표%s+", "")
+                    local item = ParseWaypointArgs(body)
+                    if item then
+                        waypointQueue[#waypointQueue + 1] = item
+                        if #waypointQueue == 1 then
+                            SetActivePin(item)
+                        end
+                        count = count + 1
+                    end
+                end
+            end
+
+            if count > 0 then
+                ns.Print(string.format("총 %d개의 경유지가 대기열에 등록되었습니다. (현재 대기열: %d개)", count, #waypointQueue))
+            else
+                ns.Print("|cffff9900유효한 좌표 형식을 찾지 못했습니다.|r")
+            end
+
+            eb:SetText("")
+            f:Hide()
+        end)
+
+        local btnClear = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        btnClear:SetSize(90, 24)
+        btnClear:SetPoint("RIGHT", btnAdd, "LEFT", -8, 0)
+        btnClear:SetText("비우기")
+        btnClear:SetScript("OnClick", function()
+            eb:SetText("")
+            eb:SetFocus()
+        end)
+
+        pasteWin = f
+    end
+
+    pasteWin.editBox:SetText("")
+    pasteWin:Show()
+    pasteWin.editBox:SetFocus()
+end
+
 SLASH_ZZZPIN1 = "/좌표"
 SLASH_ZZZPIN2 = "/pin"
 SLASH_ZZZPIN3 = "/way"
-
 
 SlashCmdList["ZZZPIN"] = function(msg)
     if ns.IsCombatBlocked and ns.IsCombatBlocked() then return end
@@ -141,6 +228,12 @@ SlashCmdList["ZZZPIN"] = function(msg)
         else
             ns.Print("|cffff9900현재 찍혀 있는 핀이 없습니다.|r")
         end
+        return
+    end
+
+        -- 1-1. 일괄 붙여넣기 창 열기 (/좌표 붙여넣기, /way paste)
+    if msg == "붙여넣기" or msg == "입력" or msg == "paste" or msg == "p" then
+        ShowWaypointPasteUI()
         return
     end
 
