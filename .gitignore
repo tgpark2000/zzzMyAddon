@@ -1,6 +1,7 @@
 *
 !.gitignore
 !Readme.md
+!LICENSE
 !zzzMyAddon*/
 !zzzMyAddon*/**
 **/sounds/

@@ -4,6 +4,10 @@
 
 이 애드온은 Google 무료 모델인 제미나이를 이용하여 제작하였습니다
 
+## 라이선스 (License)
+
+이 프로젝트는 **GNU General Public License v3.0 (GPL-3.0)** 라이선스 하에 배포됩니다. 자세한 내용은 [LICENSE](./LICENSE) 파일을 참고하세요.
+
 ## 모듈 구성 및 기능 소개
 
 * **`zzzMyAddon` (Core)**:
