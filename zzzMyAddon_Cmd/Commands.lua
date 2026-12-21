@@ -13,12 +13,25 @@ SLASH_ZZZLUAERROR2 = "/luaerror"
 SlashCmdList["ZZZLUAERROR"] = function(msg)
     if ns.IsCombatBlocked() then return end
     msg = strtrim(string.lower(msg or ""))
-    local nextVal = (msg == "on" or msg == "1" or msg == "켜기") and "1"
-        or (msg == "off" or msg == "0" or msg == "끄기") and "0"
-        or (msg == "" and (GetCVar("scriptErrors") == "1" and "0" or "1"))
-    if not nextVal then ns.Print("사용법: /오류창 [켜기|끄기]"); return end
-    SetCVar("scriptErrors", nextVal)
-    ns.Print("Lua 오류창: " .. (nextVal == "1" and "|cff00ff00켜짐|r" or "|cffff5555꺼짐|r"))
+
+    if msg == "on" or msg == "1" or msg == "켜기" then
+        SetCVar("scriptErrors", "1")
+        ns.Print("Lua 오류 자동 팝업: |cff00ff00켜짐|r")
+        return
+    elseif msg == "off" or msg == "0" or msg == "끄기" then
+        SetCVar("scriptErrors", "0")
+        ns.Print("Lua 오류 자동 팝업: |cffff5555꺼짐|r")
+        return
+    end
+
+    if BugSack and BugSack.OpenSack then
+        BugSack:OpenSack()
+    elseif ScriptErrorsFrame then
+        if UIErrorsFrame then UIErrorsFrame:Hide() end
+        ScriptErrorsFrame:Show()
+    else
+        ns.Print("표시할 수 있는 오류창 프레임이 없습니다.")
+    end
 end
 
 local function DumpPadSlots()
