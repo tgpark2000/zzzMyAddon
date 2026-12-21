@@ -216,7 +216,6 @@ local function GetTitleButton(index)
     return titleButtons[index]
 end
 
-
 local itemButtons = {}
 local function GetItemButton(index)
     if not itemButtons[index] then
@@ -271,20 +270,17 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
             return false
         end
 
-        -- 검은바위 산 및 양쪽 입구 서브존 예외 처리 (대륙 좌표 투영 오차 보정)
         local realZone = GetRealZoneText() or ""
         local subZone = GetSubZoneText() or ""
-        if realZone == "검은바위 산"
+        local isBrmEntrance = (realZone == "검은바위 산"
             or subZone == "석공 작업장"
             or subZone == "갈음질 채석장"
-            or subZone == "작열하는 교각" then
-            return true
-        end
+            or subZone == "작열하는 교각")
 
         local contPos = C_Map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(spawnUiMapID, "player")
         if contPos then
             local cpx, cpy = contPos.x * 100, contPos.y * 100
-            local contRadius = 4.9
+            local contRadius = isBrmEntrance and 7.5 or 4.9
             for _, coord in ipairs(coordsList) do
                 if type(coord) == "table" and coord[1] and coord[2] then
                     local dist = math.sqrt((coord[1] - cpx) ^ 2 + (coord[2] - cpy) ^ 2)
@@ -297,7 +293,7 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
         return false
     end
 
-    -- 일반 지역 지도(uiMapID)가 일치할 경우 직접 비교
+-- 일반 지역 지도(uiMapID)가 일치할 경우 직접 비교
     if spawnUiMapID == playerUiMapID then
         for _, coord in ipairs(coordsList) do
             if type(coord) == "table" and coord[1] and coord[2] then
@@ -312,25 +308,19 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
     return false
 end
 
-
--- 검은바위 산 내부 인스턴스 ZoneID 목록 (야외/산 입구에서 인던 전용 퀘스트가 섞여 나오는 것을 방지)
-local BRM_INSTANCE_ZONES = {
-    [1584] = true, -- 검은바위 나락
-    [1583] = true, -- 검은바위 첨탑
-    [2717] = true, -- 화산 심장부
-    [2677] = true, -- 검은날개 둥지
-}
-
--- 좌표 테이블(spawns)이 유효 지역에 있거나, 필드에서 현재 위치 반경 내에 있는지 확인
-local function HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py)
+-- 좌표 테이블(spawns)이 유효 지역에 있거나, 일반 필드 퀘스트일 때 현재 위치 반경 내에 있는지 확인
+local function HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest)
     if type(spawns) ~= "table" then return false end
 
-    -- 필드(인던 바깥) 상태일 때, 목표 스폰에 검은바위 산 인스턴스(나락/첨탑 등)가 포함되어 있으면 인던 전용 퀘스트로 간주해 제외
-    if isField then
-        for zKey, _ in pairs(spawns) do
+    -- 야외(필드)에서 던전 소속 퀘스트를 검사할 때, 해당 엔티티의 스폰에 인던(월드맵 없는 구역)이 포함되어 있으면 인던 전용 몹/오브젝트로 간주해 제외
+    if isField and isDungeonQuest then
+        for zKey in pairs(spawns) do
             local zNum = tonumber(zKey)
-            if zNum and BRM_INSTANCE_ZONES[zNum] then
-                return false
+            if zNum and ZoneDB and ZoneDB.GetUiMapIdByAreaId then
+                local mId = ZoneDB:GetUiMapIdByAreaId(zNum)
+                if not mId or (C_Map and C_Map.GetMapInfo and not C_Map.GetMapInfo(mId)) then
+                    return false
+                end
             end
         end
     end
@@ -340,21 +330,22 @@ local function HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, 
         if (zNum and validZoneSet[zNum]) or validZoneSet[zKey] then
             return true
         end
-        if isField and zNum and IsCoordsNearbyOnMap(zNum, coordsList, playerUiMapID, px, py, NEARBY_RADIUS) then
+        if isField and allowRadiusCheck and zNum and IsCoordsNearbyOnMap(zNum, coordsList, playerUiMapID, px, py, NEARBY_RADIUS) then
             return true
         end
     end
     return false
 end
 
+
 -- NPC 또는 오브젝트 목록에서 유효 스폰 여부 확인
-local function CheckEntitiesInZone(entityList, isObject, validZoneSet, isField, playerUiMapID, px, py)
+local function CheckEntitiesInZone(entityList, isObject, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest)
     if type(entityList) ~= "table" then return false end
     for _, id in pairs(entityList) do
         if type(id) == "number" then
             local spawns = isObject and QuestieDB.QueryObjectSingle(id, "spawns") or
                 QuestieDB.QueryNPCSingle(id, "spawns")
-            if HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py) then
+            if HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
                 return true
             end
         end
@@ -363,17 +354,17 @@ local function CheckEntitiesInZone(entityList, isObject, validZoneSet, isField, 
 end
 
 -- 개별 목표(몬스터/오브젝트/아이템)가 현재 유효 지역이나 반경 내에 있는지 확인
-local function IsSingleObjectiveInZone(objType, id, validZoneSet, isField, playerUiMapID, px, py)
+local function IsSingleObjectiveInZone(objType, id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest)
     if not id then return false end
     if objType == "monster" then
-        return HasValidSpawns(QuestieDB.QueryNPCSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py)
+        return HasValidSpawns(QuestieDB.QueryNPCSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest)
     elseif objType == "object" then
-        return HasValidSpawns(QuestieDB.QueryObjectSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py)
+        return HasValidSpawns(QuestieDB.QueryObjectSingle(id, "spawns"), validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest)
     elseif objType == "item" then
         local npcDrops = QuestieDB.QueryItemSingle(id, "npcDrops")
         if npcDrops then
             for _, npcID in ipairs(npcDrops) do
-                if HasValidSpawns(QuestieDB.QueryNPCSingle(npcID, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
+                if HasValidSpawns(QuestieDB.QueryNPCSingle(npcID, "spawns"), validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
                     return true
                 end
             end
@@ -381,9 +372,40 @@ local function IsSingleObjectiveInZone(objType, id, validZoneSet, isField, playe
         local objDrops = QuestieDB.QueryItemSingle(id, "objectDrops")
         if objDrops then
             for _, objID in ipairs(objDrops) do
-                if HasValidSpawns(QuestieDB.QueryObjectSingle(objID, "spawns"), validZoneSet, isField, playerUiMapID, px, py) then
+                if HasValidSpawns(QuestieDB.QueryObjectSingle(objID, "spawns"), validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
                     return true
                 end
+            end
+        end
+    end
+    return false
+end
+
+-- 던전/공격대 소속 퀘스트인지 확인 (야외에서 대륙 반경 오인 방지용)
+local function IsDungeonCategoryQuest(questID, quest)
+    local tagInfo = C_QuestLog and C_QuestLog.GetQuestTagInfo and C_QuestLog.GetQuestTagInfo(questID)
+    if tagInfo then
+        if tagInfo.tagID == 81 or tagInfo.tagID == 62 then
+            return true
+        end
+        if tagInfo.tagName == "던전" or tagInfo.tagName == "공격대" or tagInfo.tagName == "Dungeon" or tagInfo.tagName == "Raid" then
+            return true
+        end
+    end
+
+    local qZone = tonumber(quest and quest.zoneOrSort)
+    if qZone and ZoneDB then
+        if ZoneDB.IsDungeonZone and ZoneDB:IsDungeonZone(qZone) then
+            return true
+        end
+        local mapId = ZoneDB.GetUiMapIdByAreaId and ZoneDB:GetUiMapIdByAreaId(qZone)
+        if not mapId then
+            return true
+        end
+        if C_Map and C_Map.GetMapInfo then
+            local info = C_Map.GetMapInfo(mapId)
+            if not info or info.mapType == (Enum.UIMapType and Enum.UIMapType.Dungeon or 4) then
+                return true
             end
         end
     end
@@ -399,38 +421,30 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
     -- 1. 완료된 퀘스트는 '완료 보고 NPC/오브젝트 위치' 확인
     if isComplete == true or isComplete == 1 then
         if quest.Finishes then
-            if CheckEntitiesInZone(quest.Finishes.NPC, false, validZoneSet, isField, playerUiMapID, px, py) then return true end
-            if CheckEntitiesInZone(quest.Finishes.GameObject, true, validZoneSet, isField, playerUiMapID, px, py) then return true end
-            if CheckEntitiesInZone(quest.Finishes[1], false, validZoneSet, isField, playerUiMapID, px, py) then return true end
-            if CheckEntitiesInZone(quest.Finishes[2], true, validZoneSet, isField, playerUiMapID, px, py) then return true end
-            if CheckEntitiesInZone(quest.Finishes, false, validZoneSet, isField, playerUiMapID, px, py) then return true end
+            if CheckEntitiesInZone(quest.Finishes.NPC, false, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
+            if CheckEntitiesInZone(quest.Finishes.GameObject, true, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
+            if CheckEntitiesInZone(quest.Finishes[1], false, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
+            if CheckEntitiesInZone(quest.Finishes[2], true, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
+            if CheckEntitiesInZone(quest.Finishes, false, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
         end
         if QuestieDB.QueryQuestSingle then
             local finishedBy = QuestieDB.QueryQuestSingle(questID, "finishedBy")
             if type(finishedBy) == "table" then
-                if CheckEntitiesInZone(finishedBy[1], false, validZoneSet, isField, playerUiMapID, px, py) then return true end
-                if CheckEntitiesInZone(finishedBy[2], true, validZoneSet, isField, playerUiMapID, px, py) then return true end
+                if CheckEntitiesInZone(finishedBy[1], false, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
+                if CheckEntitiesInZone(finishedBy[2], true, validZoneSet, isField, playerUiMapID, px, py, true) then return true end
             end
         end
         return false
     end
 
-    -- 검은바위 산 내부 및 입구(채석장/교각)에서 수행하는 야외/반인던 파밍 퀘스트 예외 처리 (4286: 좋은 물건)
-    if isField and not isComplete and questID == 4286 then
-        local realZone = GetRealZoneText() or ""
-        local subZone = GetSubZoneText() or ""
-        if realZone == "검은바위 산" or subZone == "갈음질 채석장" or subZone == "작열하는 교각" then
-            return true
-        end
-    end
-
-    -- 3. 미완료된 목표(몬스터/오브젝트/아이템)의 스폰 위치 및 필드 좌표 반경 확인
+    -- 2. 미완료된 목표의 실제 스폰 위치 확인
+    local isDungeonQuest = IsDungeonCategoryQuest(questID, quest)
+    local allowRadiusCheck = isField and (not isDungeonQuest)
     local clientObjs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(questID)
     local hasObjectives = (clientObjs and #clientObjs > 0) or false
     local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(questID, "objectives")
 
     if type(objs) == "table" then
-        -- Questie DB 목표를 클라이언트 목표 표시 순서(몬스터 -> 오브젝트 -> 아이템)대로 평탄화
         local flatDBObjs = {}
         for _, v in ipairs(objs[1] or {}) do
             local id = type(v) == "table" and v[1] or v
@@ -445,50 +459,183 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
             if id then table.insert(flatDBObjs, { type = "item", id = id }) end
         end
 
-        -- 클라이언트 목표 수와 DB 목표 수가 일치하면 '미완료(not finished)' 목표만 위치 검사
         if clientObjs and #clientObjs == #flatDBObjs then
             for idx, dbObj in ipairs(flatDBObjs) do
                 if not clientObjs[idx].finished then
-                    if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py) then
-                        return true
+                    if not (isField and isDungeonQuest and dbObj.type ~= "item") then
+                        if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
+                            return true
+                        end
                     end
                 end
             end
         else
-            -- 목표 개수가 다른 특수 퀘스트(평판, 탐험 등 혼합)는 기존처럼 전체 목표 검사
             for _, dbObj in ipairs(flatDBObjs) do
-                if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py) then
-                    return true
+                if not (isField and isDungeonQuest and dbObj.type ~= "item") then
+                    if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
+                        return true
+                    end
                 end
             end
         end
     end
 
-    -- 3-1. 트리거/이벤트 목표(objs[4]) 좌표 확인
-    if type(objs) == "table" and type(objs[4]) == "table" then
+    -- 2-1. 트리거/이벤트 목표(objs[4]) 좌표 확인
+    if (not isField or allowRadiusCheck) and type(objs) == "table" and type(objs[4]) == "table" then
         for _, trig in ipairs(objs[4]) do
             local spawns = (type(trig) == "table") and (trig.spawns or trig[2])
-            if spawns and HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py) then
+            if spawns and HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
                 return true
             end
         end
     end
 
-    -- 4. DB 목표 데이터가 아예 비어 있는 특수/커스텀 퀘스트일 때만 소속 지역으로 표시
-    local hasAnyDBObj = type(objs) == "table" and (
-        #(objs[1] or {}) > 0 or #(objs[2] or {}) > 0 or #(objs[3] or {}) > 0 or #(objs[4] or {}) > 0
-    )
-    if (not hasObjectives or not hasAnyDBObj) and quest.zoneOrSort and validZoneSet[quest.zoneOrSort] then
-        return true
+    -- 3. DB 스폰 오류 구제: 스폰 데이터가 아예 없거나, 현재 인던 소속의 단일 목표 퀘스트인 경우 표시
+    local hasAnySpawnInDB = false
+    if type(objs) == "table" then
+        for _, v in ipairs(objs[1] or {}) do
+            local id = type(v) == "table" and v[1] or v
+            local sp = id and QuestieDB.QueryNPCSingle(id, "spawns")
+            if type(sp) == "table" and next(sp) then hasAnySpawnInDB = true break end
+        end
+        if not hasAnySpawnInDB then
+            for _, v in ipairs(objs[2] or {}) do
+                local id = type(v) == "table" and v[1] or v
+                local sp = id and QuestieDB.QueryObjectSingle(id, "spawns")
+                if type(sp) == "table" and next(sp) then hasAnySpawnInDB = true break end
+            end
+        end
+        if not hasAnySpawnInDB then
+            for _, v in ipairs(objs[3] or {}) do
+                local id = type(v) == "table" and v[1] or v
+                if id then
+                    local nd = QuestieDB.QueryItemSingle(id, "npcDrops")
+                    if type(nd) == "table" then
+                        for _, npcID in ipairs(nd) do
+                            local sp = QuestieDB.QueryNPCSingle(npcID, "spawns")
+                            if type(sp) == "table" and next(sp) then hasAnySpawnInDB = true break end
+                        end
+                    end
+                    if not hasAnySpawnInDB then
+                        local od = QuestieDB.QueryItemSingle(id, "objectDrops")
+                        if type(od) == "table" then
+                            for _, objID in ipairs(od) do
+                                local sp = QuestieDB.QueryObjectSingle(objID, "spawns")
+                                if type(sp) == "table" and next(sp) then hasAnySpawnInDB = true break end
+                            end
+                        end
+                    end
+                end
+                if hasAnySpawnInDB then break end
+            end
+        end
     end
 
-    -- 4. 목표가 없는 순수 대화·탐험 퀘스트일 때 기본 지역으로 판별
-    if not hasObjectives and quest.zoneOrSort and validZoneSet[quest.zoneOrSort] then
-        return true
+    local qZone = tonumber(quest.zoneOrSort)
+    if qZone and validZoneSet[qZone] then
+        if not hasObjectives or not hasAnySpawnInDB then
+            return true
+        end
+        -- 인던 내부에서 해당 인던 소속의 단일 목표 퀘스트가 DB 좌표 오류로 누락되는 경우 구제 (여왕거미의 독 등)
+        if not isField and clientObjs and #clientObjs == 1 then
+            return true
+        end
     end
 
     return false
 end
+
+
+local EXTRA_INSTANCE_AREA_IDS = {
+    [230] = { 1584, 1585 }, -- 검은바위 나락 (1585: 어둠괴철로 도시/산의 정수 구역)
+}
+
+-- Questie ZoneDB에서 현재 인던의 모든 유효 AreaID를 추출하는 보조 함수
+local function CollectInstanceAreaIDs(instanceID, instName, realZone, validZoneSet)
+    local foundAny = false
+
+    -- 0) 직접 매핑 테이블 우선 적용 (instID: 230 -> 1584 등 100% 보장)
+    if instanceID and EXTRA_INSTANCE_AREA_IDS[instanceID] then
+        for _, areaId in ipairs(EXTRA_INSTANCE_AREA_IDS[instanceID]) do
+            validZoneSet[areaId] = true
+            foundAny = true
+        end
+    end
+
+    -- 1) ZoneDB의 instanceId -> AreaId / UiMapId 테이블 탐색
+    if instanceID then
+        local instAreaMap = ZoneDB.instanceIdToAreaId or (ZoneDB.private and ZoneDB.private.instanceIdToAreaId)
+        if instAreaMap and instAreaMap[instanceID] then
+            validZoneSet[instAreaMap[instanceID]] = true
+            foundAny = true
+        end
+
+        local instUiMap = ZoneDB.instanceIdToUiMapId or (ZoneDB.private and ZoneDB.private.instanceIdToUiMapId)
+        if instUiMap and instUiMap[instanceID] then
+            local mapped = ZoneDB:GetAreaIdByUiMapId(instUiMap[instanceID])
+            if mapped and mapped > 0 then
+                validZoneSet[mapped] = true
+                foundAny = true
+            end
+        end
+
+        local dungeonTbl = ZoneDB.private and ZoneDB.private.dungeons
+        if type(dungeonTbl) == "table" then
+            for areaId, data in pairs(dungeonTbl) do
+                if type(data) == "table" and (data[1] == instanceID or data.instanceId == instanceID) then
+                    validZoneSet[areaId] = true
+                    foundAny = true
+                end
+            end
+        end
+    end
+
+    -- 2) 인던 이름(instName / realZone)으로 Questie 로컬라이징(l10n) 및 ZoneDB 역탐색
+    local targetNames = {}
+    if instName and instName ~= "" then targetNames[instName] = true end
+    if realZone and realZone ~= "" then targetNames[realZone] = true end
+
+    if next(targetNames) then
+        if ZoneDB.GetAreaIdByLocalName then
+            for zName in pairs(targetNames) do
+                local areaId = ZoneDB:GetAreaIdByLocalName(zName)
+                if areaId and areaId > 0 then
+                    validZoneSet[areaId] = true
+                    foundAny = true
+                end
+            end
+        end
+
+        local localMap = ZoneDB.areaIdToLocalName or (ZoneDB.private and ZoneDB.private.areaIdToLocalName)
+        if type(localMap) == "table" then
+            for areaId, zName in pairs(localMap) do
+                if targetNames[zName] then
+                    validZoneSet[areaId] = true
+                    foundAny = true
+                end
+            end
+        end
+
+        if QuestieLoader then
+            local l10n = QuestieLoader:ImportModule("l10n")
+            if l10n and type(l10n.zoneLookup) == "table" then
+                for _, localeTbl in pairs(l10n.zoneLookup) do
+                    if type(localeTbl) == "table" then
+                        for areaId, zName in pairs(localeTbl) do
+                            if targetNames[zName] then
+                                validZoneSet[areaId] = true
+                                foundAny = true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return foundAny
+end
+
 
 -- 화면 갱신 함수
 local function UpdateTracker(debugMode)
@@ -511,6 +658,7 @@ local function UpdateTracker(debugMode)
     for _, btn in ipairs(itemButtons or {}) do btn:Hide() end
     for _, btn in ipairs(titleButtons or {}) do btn:Hide() end
 
+    local validZoneSet = {}
     local uiMapID = C_Map.GetBestMapForUnit("player")
     local currentZoneID = nil
     local checkMapID = uiMapID
@@ -518,6 +666,7 @@ local function UpdateTracker(debugMode)
         local mapped = ZoneDB:GetAreaIdByUiMapId(checkMapID)
         if mapped and mapped > 0 then
             currentZoneID = mapped
+            validZoneSet[mapped] = true
             break
         end
         local mapInfo = C_Map.GetMapInfo(checkMapID)
@@ -526,14 +675,20 @@ local function UpdateTracker(debugMode)
 
     local inInstance, instanceType = IsInInstance()
     local isDungeonOrRaid = inInstance and (instanceType == "party" or instanceType == "raid")
+    local realZone = GetRealZoneText() or ""
+    local subZone = GetSubZoneText() or ""
+    local instanceName = nil
+
     if isDungeonOrRaid then
-        local _, _, _, _, _, _, _, instanceID = GetInstanceInfo()
-        if instanceID and ZoneDB.instanceIdToAreaId and ZoneDB.instanceIdToAreaId[instanceID] then
-            currentZoneID = ZoneDB.instanceIdToAreaId[instanceID]
+        local instName, _, _, _, _, _, _, instanceID = GetInstanceInfo()
+        instanceName = instName
+        CollectInstanceAreaIDs(instanceID, instName, realZone, validZoneSet)
+        if not currentZoneID then
+            currentZoneID = next(validZoneSet)
         end
     end
 
-    if not currentZoneID then
+    if not currentZoneID and not next(validZoneSet) then
         if debugMode then print("|cffff0000[MZT] 현재 지역의 ZoneID를 찾지 못했습니다. uiMapID:|r", tostring(uiMapID)) end
         return
     end
@@ -547,10 +702,6 @@ local function UpdateTracker(debugMode)
         end
     end
 
-    local validZoneSet = { [currentZoneID] = true }
-    local realZone = GetRealZoneText() or ""
-    local subZone = GetSubZoneText() or ""
-
     if not isDungeonOrRaid and subZone ~= "" and ZoneDB then
         local tbl = (ZoneDB.private and ZoneDB.private.subZoneToParentZone) or ZoneDB.subZoneToParentZone
         if tbl and tbl[subZone] then
@@ -562,7 +713,9 @@ local function UpdateTracker(debugMode)
     local btnIdx = 1
     local titleBtnIdx = 1
     local yOffset = -8
-    local zoneName = realZone ~= "" and realZone or "현재 지역"
+    local zoneName = (isDungeonOrRaid and instanceName and instanceName ~= "" and instanceName)
+        or (realZone ~= "" and realZone)
+        or "현재 지역"
 
     local headerLine = GetLine(lineIdx)
     headerLine:ClearAllPoints()
@@ -582,7 +735,8 @@ local function UpdateTracker(debugMode)
 
     for i = 1, numEntries do
         local info = C_QuestLog.GetInfo(i)
-        if info and not info.isHeader and info.questID and info.questID > 0 then
+        if info and not info.isHeader and not info.isHidden and info.questID and info.questID > 0 
+            and info.title and info.title ~= "" then
             local isComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID)) and true or false
             local matched = false
 
@@ -690,21 +844,23 @@ local function UpdateTracker(debugMode)
         lineIdx = lineIdx + 1
         yOffset = yOffset - (titleHeight + 4)
 
-        -- 완료되지 않은 목표(not obj.finished)만 출력
-        local objectives = C_QuestLog.GetQuestObjectives(info.questID)
-        if objectives then
-            for _, obj in ipairs(objectives) do
-                if obj.text and not obj.finished then
-                    local objLine = GetLine(lineIdx)
-                    objLine:ClearAllPoints()
-                    objLine:SetFont(DEFAULT_FONT_FILE, OBJ_FONT_SIZE, "")
-                    objLine:SetWidth(textMaxW - 10)
-                    objLine:SetPoint("TOPLEFT", f, "TOPLEFT", textLeftX + 10, yOffset)
-                    objLine:SetText("|cffffffff- " .. obj.text .. "|r")
-                    objLine:Show()
-                    lineIdx = lineIdx + 1
-                    local textHeight = objLine:GetStringHeight()
-                    yOffset = yOffset - (textHeight + 4)
+        -- 완료되지 않은 퀘스트만 미완료 목표(not obj.finished) 출력 (완료된 퀘스트는 제목만 표시)
+        if not isComplete then
+            local objectives = C_QuestLog.GetQuestObjectives(info.questID)
+            if objectives then
+                for _, obj in ipairs(objectives) do
+                    if obj.text and not obj.finished then
+                        local objLine = GetLine(lineIdx)
+                        objLine:ClearAllPoints()
+                        objLine:SetFont(DEFAULT_FONT_FILE, OBJ_FONT_SIZE, "")
+                        objLine:SetWidth(textMaxW - 10)
+                        objLine:SetPoint("TOPLEFT", f, "TOPLEFT", textLeftX + 10, yOffset)
+                        objLine:SetText("|cffffffff- " .. obj.text .. "|r")
+                        objLine:Show()
+                        lineIdx = lineIdx + 1
+                        local textHeight = objLine:GetStringHeight()
+                        yOffset = yOffset - (textHeight + 4)
+                    end
                 end
             end
         end
@@ -727,6 +883,7 @@ local function UpdateTracker(debugMode)
         emptyLine:SetPoint("TOPLEFT", f, "TOPLEFT", 8, yOffset)
         emptyLine:SetText("|cff999999현재 지역에서 진행/완료할 퀘스트 없음|r")
         emptyLine:Show()
+        lineIdx = lineIdx + 1 -- <-- 이 한 줄이 빠지면 바로 아래 루프에서 Hide() 됩니다!
         yOffset = yOffset - 20
     end
 
@@ -795,3 +952,78 @@ f:SetScript("OnEvent", function(self, event)
         UpdateTracker(false)
     end
 end)
+
+-- 디버그용 슬래시 명령어: /mzt (현재 위치 및 전체 퀘스트 판정 결과) / /mzt 퀘스트ID (DB 상세 조회)
+SLASH_MYZONETRACKER1 = "/mzt"
+SlashCmdList["MYZONETRACKER"] = function(msg)
+    local arg = strtrim(msg or "")
+    local qid = tonumber(arg)
+
+    if qid then
+        -- 특정 퀘스트 ID의 Questie DB 상세 구조 및 스폰 구역 번호 출력
+        if not QuestieDB then
+            print("|cffff3333[MZT]|r QuestieDB가 로드되지 않았습니다.")
+            return
+        end
+        local q = QuestieDB.GetQuest(qid)
+        if not q then
+            print(string.format("|cffff3333[MZT]|r 퀘스트 ID %d를 DB에서 찾을 수 없습니다.", qid))
+            return
+        end
+        print(string.format("|cff00ccff[MZT DB 조회]|r [%d] %s (zoneOrSort: %s)", qid, tostring(q.name), tostring(q.zoneOrSort)))
+        local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(qid, "objectives")
+        if type(objs) == "table" then
+            for t = 1, 4 do
+                for _, v in ipairs(objs[t] or {}) do
+                    local id = type(v) == "table" and v[1] or v
+                    local zones = {}
+                    if t == 1 and id then
+                        local sp = QuestieDB.QueryNPCSingle(id, "spawns")
+                        if type(sp) == "table" then for k in pairs(sp) do table.insert(zones, tostring(k)) end end
+                    elseif t == 2 and id then
+                        local sp = QuestieDB.QueryObjectSingle(id, "spawns")
+                        if type(sp) == "table" then for k in pairs(sp) do table.insert(zones, tostring(k)) end end
+                    elseif t == 3 and id then
+                        local nd = QuestieDB.QueryItemSingle(id, "npcDrops")
+                        if type(nd) == "table" then
+                            for _, nid in ipairs(nd) do
+                                local sp = QuestieDB.QueryNPCSingle(nid, "spawns")
+                                if type(sp) == "table" then for k in pairs(sp) do table.insert(zones, "N:" .. tostring(k)) end end
+                            end
+                        end
+                        local od = QuestieDB.QueryItemSingle(id, "objectDrops")
+                        if type(od) == "table" then
+                            for _, oid in ipairs(od) do
+                                local sp = QuestieDB.QueryObjectSingle(oid, "spawns")
+                                if type(sp) == "table" then for k in pairs(sp) do table.insert(zones, "O:" .. tostring(k)) end end
+                            end
+                        end
+                    elseif t == 4 and type(v) == "table" then
+                        local sp = v.spawns or v[2]
+                        if type(sp) == "table" then for k in pairs(sp) do table.insert(zones, tostring(k)) end end
+                    end
+                    print(string.format("  - 목표타입 %d | ID: %s | 스폰구역: [%s]", t, tostring(id), table.concat(zones, ", ")))
+                end
+            end
+        end
+        return
+    end
+
+    -- 인자 없을 시: 현재 위치 및 보유 퀘스트 목록 요약 출력
+    local inInst, instType = IsInInstance()
+    local instName, _, _, _, _, _, _, instID = GetInstanceInfo()
+    local uiMapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    print(string.format("|cff00ccff[MZT 현재위치]|r 지역:%s / 세부:%s / 인던:%s(%s, instID:%s) / MapID:%s",
+        tostring(GetRealZoneText()), tostring(GetSubZoneText()), tostring(inInst), tostring(instType), tostring(instID), tostring(uiMapID)))
+
+    local num = C_QuestLog.GetNumQuestLogEntries() or 0
+    for i = 1, num do
+        local info = C_QuestLog.GetInfo(i)
+        if info and not info.isHeader and info.questID and info.questID > 0 then
+            local q = QuestieDB and QuestieDB.GetQuest(info.questID)
+            local zSort = q and q.zoneOrSort or "?"
+            local comp = C_QuestLog.IsComplete(info.questID) and "완료" or "진행"
+            print(string.format("  [%d] %s (%s, zoneOrSort:%s)", info.questID, tostring(info.title), comp, tostring(zSort)))
+        end
+    end
+end
