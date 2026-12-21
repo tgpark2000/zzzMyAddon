@@ -251,6 +251,11 @@ local SPECIAL_AREA_TO_UIMAP = {
     [10073] = 1414, -- Questie 칼림도어 대륙 가상 ID -> 칼림도어 uiMapID
 }
 
+local CITY_UIMAP_IDS = {
+    [1453] = true, [1454] = true, [1455] = true,
+    [1456] = true, [1457] = true, [1458] = true,
+}
+
 -- Questie 스폰 좌표를 플레이어 현재 위치와 비교해 반경 내 존재 여부 확인 (클래식 대륙 좌표 직접 지원)
 local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, py, radius)
     if type(coordsList) ~= "table" or not playerUiMapID or not px or not py then return false end
@@ -260,12 +265,26 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
         or (ZoneDB and ZoneDB.GetUiMapIdByAreaId and zNum and ZoneDB:GetUiMapIdByAreaId(zNum))
     if not spawnUiMapID then return false end
 
-    -- 스폰 좌표가 대륙 지도(1415 동부 왕국 / 1414 칼림도어) 기준일 경우, 플레이어의 대륙 좌표를 직접 조회해 비교
+    -- 대륙 지도(1415 동부 왕국 / 1414 칼림도어) 기준일 경우 대도시 제외 후 거리 비교
     if spawnUiMapID == 1415 or spawnUiMapID == 1414 then
+        if CITY_UIMAP_IDS[playerUiMapID] then
+            return false
+        end
+
+        -- 검은바위 산 및 양쪽 입구 서브존 예외 처리 (대륙 좌표 투영 오차 보정)
+        local realZone = GetRealZoneText() or ""
+        local subZone = GetSubZoneText() or ""
+        if realZone == "검은바위 산"
+            or subZone == "석공 작업장"
+            or subZone == "갈음질 채석장"
+            or subZone == "작열하는 교각" then
+            return true
+        end
+
         local contPos = C_Map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(spawnUiMapID, "player")
         if contPos then
             local cpx, cpy = contPos.x * 100, contPos.y * 100
-            local contRadius = radius / 2.2
+            local contRadius = 4.9
             for _, coord in ipairs(coordsList) do
                 if type(coord) == "table" and coord[1] and coord[2] then
                     local dist = math.sqrt((coord[1] - cpx) ^ 2 + (coord[2] - cpy) ^ 2)
@@ -293,9 +312,28 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
     return false
 end
 
+
+-- 검은바위 산 내부 인스턴스 ZoneID 목록 (야외/산 입구에서 인던 전용 퀘스트가 섞여 나오는 것을 방지)
+local BRM_INSTANCE_ZONES = {
+    [1584] = true, -- 검은바위 나락
+    [1583] = true, -- 검은바위 첨탑
+    [2717] = true, -- 화산 심장부
+    [2677] = true, -- 검은날개 둥지
+}
+
 -- 좌표 테이블(spawns)이 유효 지역에 있거나, 필드에서 현재 위치 반경 내에 있는지 확인
 local function HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, py)
     if type(spawns) ~= "table" then return false end
+
+    -- 필드(인던 바깥) 상태일 때, 목표 스폰에 검은바위 산 인스턴스(나락/첨탑 등)가 포함되어 있으면 인던 전용 퀘스트로 간주해 제외
+    if isField then
+        for zKey, _ in pairs(spawns) do
+            local zNum = tonumber(zKey)
+            if zNum and BRM_INSTANCE_ZONES[zNum] then
+                return false
+            end
+        end
+    end
 
     for zKey, coordsList in pairs(spawns) do
         local zNum = tonumber(zKey)
@@ -375,6 +413,15 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
             end
         end
         return false
+    end
+
+    -- 검은바위 산 내부 및 입구(채석장/교각)에서 수행하는 야외/반인던 파밍 퀘스트 예외 처리 (4286: 좋은 물건)
+    if isField and not isComplete and questID == 4286 then
+        local realZone = GetRealZoneText() or ""
+        local subZone = GetSubZoneText() or ""
+        if realZone == "검은바위 산" or subZone == "갈음질 채석장" or subZone == "작열하는 교각" then
+            return true
+        end
     end
 
     -- 3. 미완료된 목표(몬스터/오브젝트/아이템)의 스폰 위치 및 필드 좌표 반경 확인
