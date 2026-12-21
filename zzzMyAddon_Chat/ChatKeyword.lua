@@ -2,15 +2,39 @@ local addonName = ...
 local ns = zzzMyAddonNS
 
 -- =========================================================================
--- 채팅 키워드 감지 (제외 키워드 + 도배 방지 가변 쿨타임 + 인던 비활성화)
+-- 채팅 키워드 감지 (제외 키워드 + 도배 방지 가변 쿨타임 + 인던 시 이벤트 완전 해제)
 -- =========================================================================
 local chatAlertFrame = CreateFrame("Frame")
 chatAlertFrame:RegisterEvent("ADDON_LOADED")
-chatAlertFrame:RegisterEvent("CHAT_MSG_CHANNEL") -- 공개 / 거래 / 파티찾기(사설채널)
-chatAlertFrame:RegisterEvent("CHAT_MSG_SAY")     -- 일반 대화
-chatAlertFrame:RegisterEvent("CHAT_MSG_YELL")    -- 외치기
-chatAlertFrame:RegisterEvent("CHAT_MSG_GUILD")   -- 길드 대화
-chatAlertFrame:RegisterEvent("CHAT_MSG_PARTY")   -- 파티 대화
+chatAlertFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+chatAlertFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+
+local CHAT_WATCH_EVENTS = {
+    "CHAT_MSG_CHANNEL", -- 공개 / 거래 / 파티찾기(사설채널)
+    "CHAT_MSG_SAY",     -- 일반 대화
+    "CHAT_MSG_YELL",    -- 외치기
+    "CHAT_MSG_GUILD",   -- 길드 대화
+    "CHAT_MSG_PARTY",   -- 파티 대화
+}
+
+local isWatchingChat = false
+
+local function UpdateChatEventRegistration()
+    local inInstance, instanceType = IsInInstance()
+    local shouldWatch = not (inInstance and (instanceType == "party" or instanceType == "raid"))
+
+    if shouldWatch and not isWatchingChat then
+        for _, ev in ipairs(CHAT_WATCH_EVENTS) do
+            chatAlertFrame:RegisterEvent(ev)
+        end
+        isWatchingChat = true
+    elseif not shouldWatch and isWatchingChat then
+        for _, ev in ipairs(CHAT_WATCH_EVENTS) do
+            chatAlertFrame:UnregisterEvent(ev)
+        end
+        isWatchingChat = false
+    end
+end
 
 local recentAlertHistory = {}
 local DEFAULT_COOLDOWN = 60
@@ -18,13 +42,20 @@ local CLEANUP_INTERVAL = 120 -- 히스토리 정리 주기 (120초마다 1회)
 local lastCleanupTime = 0
 local USER_IGNORE_DURATION = 3600 -- 1시간(초)
 
+local function IsSafeString(val)
+    if type(val) ~= "string" then return false end
+    if issecretvalue and issecretvalue(val) then return false end
+    if canaccessvalue and not canaccessvalue(val) then return false end
+    return true
+end
+
 local function NormalizeUserName(raw)
-    if type(raw) ~= "string" then return nil end
+    if not IsSafeString(raw) then return nil end
     return strtrim(raw):gsub("%s+", " ")
 end
 
 chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _, _, arg8, arg9)
-        if event == "ADDON_LOADED" and arg1 == addonName then
+    if event == "ADDON_LOADED" and arg1 == addonName then
         zzzMyAddonCharDB = zzzMyAddonCharDB or {}
 
         -- 기존 전역 데이터가 있으면 첫 1회 자동 이관 후 캐릭터별 DB로 연결
@@ -44,9 +75,15 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
         zzzMyAddon_ChatCooldown = zzzMyAddonCharDB.ChatCooldown
         zzzMyAddonCharDB.IgnoredUsers = zzzMyAddonCharDB.IgnoredUsers or {}
         zzzMyAddon_IgnoredUsers = zzzMyAddonCharDB.IgnoredUsers
+
+        UpdateChatEventRegistration()
         return
     end
 
+    if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        UpdateChatEventRegistration()
+        return
+    end
 
     -- 인스턴스 던전("party") 또는 공격대("raid") 내부일 때는 알람 기능 자동 비활성화
     local inInstance, instanceType = IsInInstance()
@@ -55,8 +92,8 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
     end
 
     local msg, sender = arg1, arg2
-    if not msg or type(zzzMyAddon_ChatKeywords) ~= "table" then return end
-    if type(sender) ~= "string" then return end
+    if not IsSafeString(msg) or not IsSafeString(sender) then return end
+    if type(zzzMyAddon_ChatKeywords) ~= "table" then return end
 
     -- 본인이 보낸 채팅 무시
     local myName = UnitName("player")
@@ -67,7 +104,6 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
         if GetServerTime() < exp then return end
         zzzMyAddon_IgnoredUsers[cleanSender] = nil
     end
-
 
     -- 1. 등록된 키워드와 대조 (영문 대소문자 무시)
     local lowerMsg = msg:lower()
@@ -100,7 +136,6 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
     end
     recentAlertHistory[who] = t
 
-
     -- 주기적 청소
     if (t - lastCleanupTime) >= CLEANUP_INTERVAL then
         lastCleanupTime = t
@@ -112,7 +147,7 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
 
     -- 4. 채널 출처 태그 생성
     local channelTag = ""
-    if event == "CHAT_MSG_CHANNEL" and arg9 and arg9 ~= "" then
+    if event == "CHAT_MSG_CHANNEL" and IsSafeString(arg9) and arg9 ~= "" then
         channelTag = "[" .. arg9 .. "] "
     elseif event == "CHAT_MSG_GUILD" then
         channelTag = "[길드] "
