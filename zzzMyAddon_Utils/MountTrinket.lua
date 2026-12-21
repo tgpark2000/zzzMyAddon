@@ -21,6 +21,9 @@ local MOUNT_ENCHANTS = {
 	[10] = { [930] = true }, -- 장갑 슬롯(10): 숙련된 조련술(930)
 }
 
+local GetItemInfoInstantCompat = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local EquipItemByNameCompat = (C_Item and C_Item.EquipItemByName) or EquipItemByName
+
 local function HasMountEnchant(slot, itemLink)
 	local enchTable = MOUNT_ENCHANTS[slot]
 	if not enchTable or not itemLink then return false end
@@ -41,46 +44,131 @@ local function FindMountGearInBags(slot)
 end
 
 local function CheckMountGearAvailable(slot)
-    local link = GetInventoryItemLink("player", slot)
-    if HasMountEnchant(slot, link) then return true end
-    return FindMountGearInBags(slot) ~= nil
+	local link = GetInventoryItemLink("player", slot)
+	if HasMountEnchant(slot, link) then return true end
+	return FindMountGearInBags(slot) ~= nil
 end
 
 -- =========================================================================
--- 2. 장비 세트 저장/적용 및 탈것 아이템 판별 유틸리티
+-- 2. 무기 및 퀘스트 아이템 판별 유틸리티
+-- =========================================================================
+local function IsFishingPoleEquipped()
+	local mhID = GetInventoryItemID("player", 16)
+	if not mhID or not GetItemInfoInstantCompat then return false end
+	local _, _, _, _, _, classID, subClassID = GetItemInfoInstantCompat(mhID)
+	-- classID 2 = 무기(Weapon), subClassID 20 = 낚싯대(Fishing Pole)
+	return (classID == 2 and subClassID == 20)
+end
+
+local function IsQuestWeaponEquipped()
+	for _, slot in ipairs({ 16, 17 }) do
+		local itemID = GetInventoryItemID("player", slot)
+		if itemID then
+			-- 1) 아이템 분류상 퀘스트 아이템(classID 12)인지 확인
+			if GetItemInfoInstantCompat then
+				local _, _, _, _, _, classID = GetItemInfoInstantCompat(itemID)
+				if classID == 12 then return true end
+			end
+			-- 2) 퀘스트 시작 아이템 여부 확인
+			local isQuestItem = C_Container and C_Container.GetContainerItemQuestInfo and false
+			local _, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
+			if bindType == 4 then -- LE_ITEM_BIND_QUEST (4)
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function CanSaveWeaponsToSet()
+	if not GetInventoryItemID("player", 16) then return false end
+	if IsFishingPoleEquipped() then return false end
+	if IsQuestWeaponEquipped() then return false end
+	return true
+end
+
+-- =========================================================================
+-- 3. 장비 세트 저장/적용 및 탈것 아이템 판별 유틸리티
 -- =========================================================================
 local function IsMountTrinket(id)
 	return id == 11122 or id == 274648
 end
 
-local function SaveSet(name, icon)
-    local id = C_EquipmentSet.GetEquipmentSetID(name)
-    if not id then
-        C_EquipmentSet.CreateEquipmentSet(name, icon or 134400)
-        id = C_EquipmentSet.GetEquipmentSetID(name)
-    end
-    if not id then return end
+local function IsEquipmentSetIdentical(id, keepSlots)
+	if not C_EquipmentSet.GetItemIDs or not C_EquipmentSet.GetIgnoredSlots then
+		return false
+	end
+	local savedIDs = C_EquipmentSet.GetItemIDs(id)
+	local ignored = C_EquipmentSet.GetIgnoredSlots(id)
+	if not savedIDs or not ignored then return false end
 
-    if C_EquipmentSet.ClearIgnoredSlotsForSave then
-        C_EquipmentSet.ClearIgnoredSlotsForSave()
-    end
-    if C_EquipmentSet.IgnoreSlotForSave then
-        for slot = 1, 19 do
-            local keep = (slot == 13 or slot == 14) 
-                or ((slot == 8 or slot == 10) and CheckMountGearAvailable(slot))
-            if not keep then
-                C_EquipmentSet.IgnoreSlotForSave(slot)
-            end
-        end
-    end
-
-    C_EquipmentSet.SaveEquipmentSet(id, icon or 134400)
-
-    if C_EquipmentSet.ClearIgnoredSlotsForSave then
-        C_EquipmentSet.ClearIgnoredSlotsForSave()
-    end
+	for slot = 1, 19 do
+		local shouldKeep = keepSlots[slot] and true or false
+		local wasIgnored = ignored[slot] and true or false
+		if shouldKeep == wasIgnored then
+			return false
+		end
+		if shouldKeep then
+			local curID = GetInventoryItemID("player", slot) or 0
+			local savedID = savedIDs[slot] or 0
+			if curID ~= savedID then
+				return false
+			end
+		end
+	end
+	return true
 end
 
+local function SaveSet(name, icon, silent)
+	if not CanSaveWeaponsToSet() then return false end
+
+	local id = C_EquipmentSet.GetEquipmentSetID(name)
+	local isNew = false
+	if not id then
+		C_EquipmentSet.CreateEquipmentSet(name, icon or 134400)
+		id = C_EquipmentSet.GetEquipmentSetID(name)
+		isNew = true
+	end
+	if not id then return false end
+
+	local keepSlots = {}
+	for slot = 1, 19 do
+		local keep = (slot == 13 or slot == 14)
+			or (slot == 16 or slot == 17 or slot == 18)
+			or ((slot == 8 or slot == 10) and CheckMountGearAvailable(slot))
+		if keep then
+			keepSlots[slot] = true
+		end
+	end
+
+	-- 수동 저장(silent)이 아니고 기존 세트와 구성이 완전히 같으면 저장 생략
+	if not isNew and not silent and IsEquipmentSetIdentical(id, keepSlots) then
+		return false
+	end
+
+	if C_EquipmentSet.ClearIgnoredSlotsForSave then
+		C_EquipmentSet.ClearIgnoredSlotsForSave()
+	end
+	if C_EquipmentSet.IgnoreSlotForSave then
+		for slot = 1, 19 do
+			if not keepSlots[slot] then
+				C_EquipmentSet.IgnoreSlotForSave(slot)
+			end
+		end
+	end
+
+	C_EquipmentSet.SaveEquipmentSet(id, icon or 134400)
+
+	if C_EquipmentSet.ClearIgnoredSlotsForSave then
+		C_EquipmentSet.ClearIgnoredSlotsForSave()
+	end
+
+	if not silent and ns and ns.Print then
+		local actionText = isNew and "신규 생성 및 저장" or "자동 갱신 저장"
+		ns.Print("장비 세트 |cff00ff00[" .. name .. "]|r " .. actionText .. " 완료")
+	end
+	return true
+end
 
 local function UseSet(name)
 	local id = C_EquipmentSet.GetEquipmentSetID(name)
@@ -91,7 +179,7 @@ local function UseSet(name)
 end
 
 -- =========================================================================
--- 3. 마법부여 ID 스캔 및 가방 탐색 유틸리티
+-- 4. 마법부여 ID 스캔 및 가방 탐색 유틸리티
 -- =========================================================================
 local function EquipMountGear()
 	for slot in pairs(MOUNT_ENCHANTS) do
@@ -106,21 +194,10 @@ local function EquipMountGear()
 end
 
 -- =========================================================================
--- 4. 평상시 백업 및 탑승 장비 자동 교체 로직
+-- 5. 평상시 백업 및 탑승 장비 자동 교체 로직
 -- =========================================================================
-local function IsFishingPoleEquipped()
-    local mainHandLink = GetInventoryItemLink("player", 16)
-    if not mainHandLink then return false end
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    if not fn then return false end
-    local _, _, _, _, _, _, itemSubType = fn(mainHandLink)
-    return itemSubType == "낚싯대" or itemSubType == "낚시대" or itemSubType == "Fishing Poles"
-end
-
 local function BackupNormalSet()
-	if IsFishingPoleEquipped() then return end
-    local mh = GetInventoryItemID("player", 16)
-    if not mh or IsFishingPoleEquipped() then return end
+	if not CanSaveWeaponsToSet() then return end
 	local c13, c14 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
 	if c13 and c14 and not IsMountTrinket(c13) and not IsMountTrinket(c14) then
 		SaveSet(SET_NORMAL, ICON_NORMAL)
@@ -128,12 +205,12 @@ local function BackupNormalSet()
 end
 
 local function NeedsNormalRestore()
-    local t1, t2 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
-    if t1 == 11122 or t1 == 274648 or t2 == 11122 or t2 == 274648 then return true end
-    for _, slot in ipairs({ 8, 10 }) do
-        if HasMountEnchant(slot, GetInventoryItemLink("player", slot)) then return true end
-    end
-    return false
+	local t1, t2 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
+	if t1 == 11122 or t1 == 274648 or t2 == 11122 or t2 == 274648 then return true end
+	for _, slot in ipairs({ 8, 10 }) do
+		if HasMountEnchant(slot, GetInventoryItemLink("player", slot)) then return true end
+	end
+	return false
 end
 
 local pendingUpdate = false
@@ -152,18 +229,49 @@ local function UpdateMountTrinket()
 		end
 
 		if inDesert and hasRose then
-			if UseSet(SET_DESERT) then
+			local id = C_EquipmentSet.GetEquipmentSetID(SET_DESERT)
+			if id then
+				-- 1. 기존 세트를 입기 전에, 현재 착용 중인 정상 무기(16, 17, 18)를 사막 세트에 먼저 반영
+				if CanSaveWeaponsToSet() and C_EquipmentSet.GetItemIDs then
+					local savedIDs = C_EquipmentSet.GetItemIDs(id)
+					local weaponChanged = false
+					if savedIDs then
+						for _, wSlot in ipairs({ 16, 17, 18 }) do
+							if (GetInventoryItemID("player", wSlot) or 0) ~= (savedIDs[wSlot] or 0) then
+								weaponChanged = true
+								break
+							end
+						end
+					end
+					if weaponChanged then
+						-- 장신구·신발·장갑은 기존 사막 세트에서 가져오고 무기만 현재 상태로 덮어쓰기 위해
+						-- 먼저 장신구/탑승장비를 착용한 뒤 세트를 새로 저장
+						C_Item.EquipItemByName(274648, 13)
+						C_Timer.After(0.35, function()
+							if InCombatLockdown() or not IsMounted() then return end
+							C_Item.EquipItemByName(11122, 14)
+							EquipMountGear()
+						end)
+						C_Timer.After(0.8, function()
+							if not InCombatLockdown() and IsMounted() then
+								SaveSet(SET_DESERT, ICON_DESERT)
+							end
+						end)
+						return
+					end
+				end
+
+				-- 2. 무기가 동일하면 기존대로 사막 세트를 즉시 장착
+				UseSet(SET_DESERT)
 				C_Timer.After(0.25, function()
 					if InCombatLockdown() or not IsMounted() then return end
-					local changed = false
 					for slot in pairs(MOUNT_ENCHANTS) do
 						local curLink = GetInventoryItemLink("player", slot)
 						if not HasMountEnchant(slot, curLink) then
 							local foundID = FindMountGearInBags(slot)
-							if foundID then C_Item.EquipItemByName(foundID, slot); changed = true end
+							if foundID then C_Item.EquipItemByName(foundID, slot) end
 						end
 					end
-					if changed then C_Timer.After(0.4, function() if not InCombatLockdown() and IsMounted() then SaveSet(SET_DESERT, ICON_DESERT) end end) end
 				end)
 			else
 				C_Item.EquipItemByName(274648, 13)
@@ -185,13 +293,13 @@ local function UpdateMountTrinket()
 		end
 	else
 		if NeedsNormalRestore() then
-            UseSet(SET_NORMAL)
-        end
+			UseSet(SET_NORMAL)
+		end
 	end
 end
 
 -- =========================================================================
--- 5. 이벤트 감지 및 자동 실행 트리거
+-- 6. 이벤트 감지 및 자동 실행 트리거
 -- =========================================================================
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -201,7 +309,7 @@ ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ZONE_CHANGED_NEW_AREA" and not IsMounted() then
-	    return
+		return
 	end
 	if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 and arg1 <= 19 then
 		if not IsMounted() then BackupNormalSet() end
@@ -216,7 +324,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 end)
 
 -- =========================================================================
--- 6. 슬래시 명령어 (/당근, /carrot)
+-- 7. 슬래시 명령어 (/당근, /carrot)
 -- =========================================================================
 SLASH_ZZZCARROT1, SLASH_ZZZCARROT2 = "/당근", "/carrot"
 SlashCmdList["ZZZCARROT"] = function(msg)
@@ -224,27 +332,28 @@ SlashCmdList["ZZZCARROT"] = function(msg)
 	zzzMyAddonCharDB = zzzMyAddonCharDB or {}
 	msg = strtrim(msg or ""):lower()
 
-    if msg == "초기화" or msg == "reset" then
-        for _, name in ipairs({ SET_NORMAL, SET_DESERT }) do
-            local id = C_EquipmentSet.GetEquipmentSetID(name)
-            if id then C_EquipmentSet.DeleteEquipmentSet(id) end
-        end
-        if C_EquipmentSet.ClearIgnoredSlotsForSave then
-            C_EquipmentSet.ClearIgnoredSlotsForSave()
-        end
-        ns.Print("장비 세트(" .. SET_NORMAL .. ", " .. SET_DESERT .. ")를 초기화했습니다.")
-        if not IsMounted() then BackupNormalSet() end
-        return
-    end
-
+	if msg == "초기화" or msg == "reset" then
+		for _, name in ipairs({ SET_NORMAL, SET_DESERT }) do
+			local id = C_EquipmentSet.GetEquipmentSetID(name)
+			if id then C_EquipmentSet.DeleteEquipmentSet(id) end
+		end
+		if C_EquipmentSet.ClearIgnoredSlotsForSave then
+			C_EquipmentSet.ClearIgnoredSlotsForSave()
+		end
+		ns.Print("장비 세트(" .. SET_NORMAL .. ", " .. SET_DESERT .. ")를 초기화했습니다.")
+		if not IsMounted() then BackupNormalSet() end
+		return
+	end
 
 	if msg == "저장" or msg == "save" then
 		local c13, c14 = GetInventoryItemID("player", 13), GetInventoryItemID("player", 14)
 		if IsMountTrinket(c13) or IsMountTrinket(c14) then
 			ns.Print("|cffff5555당근 또는 사막의 장미가 장착된 상태에서는 저장할 수 없습니다.|r")
+		elseif not CanSaveWeaponsToSet() then
+			ns.Print("|cffff5555낚싯대 또는 퀘스트 무기를 장착한 상태에서는 저장할 수 없습니다.|r")
 		else
-			SaveSet(SET_NORMAL, ICON_NORMAL)
-			ns.Print("현재 장신구 세팅이 |cff00ff00[" .. SET_NORMAL .. "]|r 세트에 수동 저장되었습니다.")
+			SaveSet(SET_NORMAL, ICON_NORMAL, true)
+			ns.Print("현재 장신구 및 무기 세팅이 |cff00ff00[" .. SET_NORMAL .. "]|r 세트에 수동 저장되었습니다.")
 		end
 		return
 	end
@@ -259,63 +368,48 @@ SlashCmdList["ZZZCARROT"] = function(msg)
 	end
 end
 
--- ==========================================
+-- =========================================================================
 -- 8. 패드 모드 시 장비 관리창 세트 목록 강제 복구 및 색상 강조
--- ==========================================
+-- =========================================================================
 local redNames = { ["zzz_평상시"] = true, ["zzz_사막탑승"] = true }
 local eqHook = CreateFrame("Frame")
 eqHook:RegisterEvent("PLAYER_LOGIN")
 eqHook:SetScript("OnEvent", function()
-    local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
-    if pane and pane.ScrollBox then
-        hooksecurefunc(pane.ScrollBox, "Update", function(box)
-            box:ForEachFrame(function(row)
-                if row.text and redNames[row.text:GetText()] then row.text:SetTextColor(1, 0.2, 0.2) end
-            end)
-        end)
-    end
+	local pane = PaperDollFrame and PaperDollFrame.EquipmentManagerPane
+	if pane and pane.ScrollBox then
+		hooksecurefunc(pane.ScrollBox, "Update", function(box)
+			box:ForEachFrame(function(row)
+				if row.text and redNames[row.text:GetText()] then row.text:SetTextColor(1, 0.2, 0.2) end
+			end)
+		end)
+	end
 end)
 
--- ==========================================
--- 낚싯대 착용 중 전투 돌입 시 무기 자동 복구
--- ==========================================
+-- =========================================================================
+-- 9. 낚싯대 착용 중 전투 돌입 시 무기 자동 복구
+-- =========================================================================
 local savedMainHand, savedOffHand
 
--- 클라이언트 버전 호환용 API 래퍼
-local GetItemInfoInstantCompat = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-local EquipItemByNameCompat = (C_Item and C_Item.EquipItemByName) or EquipItemByName
-
--- 주무기(16번)가 낚싯대인지 확인하는 함수
-local function IsFishingPoleEquipped()
-    local mhID = GetInventoryItemID("player", 16)
-    if not mhID or not GetItemInfoInstantCompat then return false end
-    local _, _, _, _, _, classID, subClassID = GetItemInfoInstantCompat(mhID)
-    -- classID 2 = 무기(Weapon), subClassID 20 = 낚싯대(Fishing Pole)
-    return (classID == 2 and subClassID == 20)
-end
-
--- 평상시 주무기/보조무기 상태 저장
 local function SaveCurrentWeapons()
-    if IsFishingPoleEquipped() then return end -- 낚싯대 착용 중일 때는 덮어쓰지 않음
+	if not CanSaveWeaponsToSet() then return end -- 낚싯대/퀘스트 무기 착용 시 덮어쓰지 않음
 
-    local mhID = GetInventoryItemID("player", 16)
-    local ohID = GetInventoryItemID("player", 17)
-    if mhID then
-        savedMainHand = mhID
-        savedOffHand = ohID -- 보조무기가 없으면 nil로 저장 (양손무기 대응)
-    end
+	local mhID = GetInventoryItemID("player", 16)
+	local ohID = GetInventoryItemID("player", 17)
+	if mhID then
+		savedMainHand = mhID
+		savedOffHand = ohID -- 보조무기가 없으면 nil로 저장 (양손무기 대응)
+	end
 end
 
--- 기억해 둔 주무기/보조무기 복구
 local function RestoreWeapons()
-    if not IsFishingPoleEquipped() or not EquipItemByNameCompat then return end
+	if not IsFishingPoleEquipped() or not EquipItemByNameCompat then return end
 
-    if savedMainHand then
-        EquipItemByNameCompat(savedMainHand, 16)
-    end
-    if savedOffHand then
-        EquipItemByNameCompat(savedOffHand, 17)
-    end
+	if savedMainHand then
+		EquipItemByNameCompat(savedMainHand, 16)
+	end
+	if savedOffHand then
+		EquipItemByNameCompat(savedOffHand, 17)
+	end
 end
 
 local weaponFrame = CreateFrame("Frame")
@@ -324,14 +418,14 @@ weaponFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 weaponFrame:RegisterEvent("PLAYER_REGEN_DISABLED") -- 전투 돌입 순간
 
 weaponFrame:SetScript("OnEvent", function(self, event, slot)
-    if event == "PLAYER_ENTERING_WORLD" then
-        C_Timer.After(1.0, SaveCurrentWeapons)
-    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-        -- 16번(주무기) 또는 17번(보조무기)이 변경되었을 때만 확인
-        if slot == 16 or slot == 17 then
-            SaveCurrentWeapons()
-        end
-    elseif event == "PLAYER_REGEN_DISABLED" then
-        RestoreWeapons()
-    end
+	if event == "PLAYER_ENTERING_WORLD" then
+		C_Timer.After(1.0, SaveCurrentWeapons)
+	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+		-- 16번(주무기) 또는 17번(보조무기)이 변경되었을 때만 확인
+		if slot == 16 or slot == 17 then
+			SaveCurrentWeapons()
+		end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		RestoreWeapons()
+	end
 end)
