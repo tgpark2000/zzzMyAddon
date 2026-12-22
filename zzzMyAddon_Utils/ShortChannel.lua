@@ -36,38 +36,30 @@ CHAT_RAID_WARNING_GET = "[RW] %s: "
 CHAT_INSTANCE_CHAT_GET = "|Hchannel:INSTANCE_CHAT|h[I]|h %s: "
 CHAT_INSTANCE_CHAT_LEADER_GET = "|Hchannel:INSTANCE_CHAT|h[IL]|h %s: "
 
--- 2. URL 링크 변환 필터 (channelName은 원본 그대로 유지해 블리자드 채널 매칭 보호)
-local function ChatUrlFilter(self, event, msg, author, languageName, channelName, target, flags, zoneChannelID, channelIndex, channelBaseName, unused, lineID, guid, bnSenderID, isMobile, isSubtitle, hideSenderInLetterbox, supressRaidIcons)
-    if IsSafeString(msg) then
-        msg = msg:gsub("(%f[%S]https?://[^%s|]+)", "|cff00ccff|Hurl:%1|h[%1]|h|r")
-        msg = msg:gsub("(%f[%S]discord%.gg/[^%s|]+)", "|cff00ccff|Hurl:https://%1|h[%1]|h|r")
-        msg = msg:gsub("(%f[%S]www%.[^%s|]+)", "|cff00ccff|Hurl:http://%1|h[%1]|h|r")
+-- ✅ 지운 자리에 아래 코드를 그대로 붙여넣으세요
+local function AttachSafeHook(frame)
+    if not frame or frame._scHooked then return end
+    frame._scHooked = true
+
+    local prevAdd = frame.AddMessage
+    frame.AddMessage = function(self, rawText, ...)
+        if IsSafeString(rawText) then
+            rawText = rawText:gsub("|Hchannel:CHANNEL:(%d+)|h%[[^%]]+%]|h", "|Hchannel:CHANNEL:%1|h[%1]|h")
+            rawText = rawText:gsub("(%f[%S]https?://[^%s|]+)", "|cff00ccff|Hurl:%1|h[%1]|h|r")
+        end
+        return prevAdd(self, rawText, ...)
     end
-    return false, msg, author, languageName, channelName, target, flags, zoneChannelID, channelIndex, channelBaseName, unused, lineID, guid, bnSenderID, isMobile, isSubtitle, hideSenderInLetterbox, supressRaidIcons
 end
 
-local CHAT_EVENTS = {
-    "CHAT_MSG_SAY",
-    "CHAT_MSG_YELL",
-    "CHAT_MSG_GUILD",
-    "CHAT_MSG_OFFICER",
-    "CHAT_MSG_PARTY",
-    "CHAT_MSG_PARTY_LEADER",
-    "CHAT_MSG_RAID",
-    "CHAT_MSG_RAID_LEADER",
-    "CHAT_MSG_RAID_WARNING",
-    "CHAT_MSG_INSTANCE_CHAT",
-    "CHAT_MSG_INSTANCE_CHAT_LEADER",
-    "CHAT_MSG_WHISPER",
-    "CHAT_MSG_WHISPER_INFORM",
-    "CHAT_MSG_BN_WHISPER",
-    "CHAT_MSG_BN_WHISPER_INFORM",
-    "CHAT_MSG_CHANNEL",
-}
-
-for _, event in ipairs(CHAT_EVENTS) do
-    ChatFrame_AddMessageEventFilter(event, ChatUrlFilter)
+for idx = 1, (NUM_CHAT_WINDOWS or 10) do
+    AttachSafeHook(_G["ChatFrame" .. idx])
 end
+
+hooksecurefunc("FCF_OpenTemporaryWindow", function()
+    for idx = 1, (NUM_CHAT_WINDOWS or 10) do
+        AttachSafeHook(_G["ChatFrame" .. idx])
+    end
+end)
 
 -- 3. 채팅창 최대 줄 수, 마우스 휠 스크롤 및 사설채널명([7. 파티찾기 1] ->) 안전 치환
 local function SetupChatFrame(cf, index)

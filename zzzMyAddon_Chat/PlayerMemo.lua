@@ -59,30 +59,40 @@ local function PrintMemoLine(index, name, data)
     DEFAULT_CHAT_FRAME:AddMessage(string.format(" |cffaaaaaa%d.|r %s |cffffffff%s|r : %s %s", index, icon, name, data.text, delBtn))
 end
 
-local CHAT_EVENTS = {
-    "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL",
-    "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
-    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
-    "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING",
-}
+local function AppendMemoTag(line)
+    if type(line) ~= "string" or (issecretvalue and issecretvalue(line)) then return line end
+    if canaccessvalue and not canaccessvalue(line) then return line end
 
-
-local function MemoChatFilter(_, _, msg, author, ...)
-    if issecretvalue and issecretvalue(msg) then return false end
     local db = GetMemoDB()
-    if not next(db) or type(author) ~= "string" then return false end
+    if not next(db) then return line end
 
-    local who = CleanAuthorName(author)
-    local d = who and db[who]
-    if not d then return false end
+    local rawPlayer = line:match("|Hplayer:([^:|]+)")
+    local who = CleanAuthorName(rawPlayer)
+    local info = who and db[who]
+    if not info then return line end
 
-    local iconTag = "|Haddon:zzzMyAddonMemo:" .. who .. "|h" .. GetTypeIcon(d.type) .. "|h"
-    return false, msg .. " " .. iconTag, author, ...
+    local tag = "|Haddon:zzzMyAddonMemo:" .. who .. "|h" .. GetTypeIcon(info.type) .. "|h"
+    return line .. " " .. tag
 end
 
-for _, ev in ipairs(CHAT_EVENTS) do
-    ChatFrame_AddMessageEventFilter(ev, MemoChatFilter)
+local function HookMemoChat(cf)
+    if not cf or cf._memoHooked then return end
+    cf._memoHooked = true
+    local oldAdd = cf.AddMessage
+    cf.AddMessage = function(self, text, ...)
+        return oldAdd(self, AppendMemoTag(text), ...)
+    end
 end
+
+for idx = 1, (NUM_CHAT_WINDOWS or 10) do
+    HookMemoChat(_G["ChatFrame" .. idx])
+end
+
+hooksecurefunc("FCF_OpenTemporaryWindow", function()
+    for idx = 1, (NUM_CHAT_WINDOWS or 10) do
+        HookMemoChat(_G["ChatFrame" .. idx])
+    end
+end)
 
 local lastWhisperNotify = {}
 local WHISPER_COOLDOWN = 300 -- 5분 (300초)

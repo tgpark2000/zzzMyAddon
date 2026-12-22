@@ -270,17 +270,10 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
             return false
         end
 
-        local realZone = GetRealZoneText() or ""
-        local subZone = GetSubZoneText() or ""
-        local isBrmEntrance = (realZone == "검은바위 산"
-            or subZone == "석공 작업장"
-            or subZone == "갈음질 채석장"
-            or subZone == "작열하는 교각")
-
         local contPos = C_Map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(spawnUiMapID, "player")
         if contPos then
             local cpx, cpy = contPos.x * 100, contPos.y * 100
-            local contRadius = isBrmEntrance and 7.5 or 4.9
+            local contRadius = 4.9
             for _, coord in ipairs(coordsList) do
                 if type(coord) == "table" and coord[1] and coord[2] then
                     local dist = math.sqrt((coord[1] - cpx) ^ 2 + (coord[2] - cpy) ^ 2)
@@ -293,7 +286,7 @@ local function IsCoordsNearbyOnMap(spawnZoneID, coordsList, playerUiMapID, px, p
         return false
     end
 
--- 일반 지역 지도(uiMapID)가 일치할 경우 직접 비교
+    -- 일반 지역 지도(uiMapID)가 일치할 경우 직접 비교
     if spawnUiMapID == playerUiMapID then
         for _, coord in ipairs(coordsList) do
             if type(coord) == "table" and coord[1] and coord[2] then
@@ -336,7 +329,6 @@ local function HasValidSpawns(spawns, validZoneSet, isField, playerUiMapID, px, 
     end
     return false
 end
-
 
 -- NPC 또는 오브젝트 목록에서 유효 스폰 여부 확인
 local function CheckEntitiesInZone(entityList, isObject, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest)
@@ -412,8 +404,110 @@ local function IsDungeonCategoryQuest(questID, quest)
     return false
 end
 
+-- ============================================================================
+-- [커스텀 퀘스트 DB] QuestieDB 정보가 부실하거나 예외 판정이 필요한 퀘스트 정의
+-- ============================================================================
+-- [예시 1] 던전 태그가 붙어있지만 실제 수행은 던전 밖 특정 지역/좌표에서 진행하는 경우
+-- [퀘스트ID] = {
+--     forceDungeon = false, -- 던전 제한 해제 (야외 반경 체크 허용)
+--     zones = { [46] = true }, -- 특정 AreaID(예: 불타는 평원=46) 진입 시 표시
+--     spawns = {
+--         [46] = { { 25.4, 24.1 } }, -- 커스텀 수행 좌표 (AreaID = { {x, y}, ... })
+--     },
+--     finishes = {
+--         [46] = { { 65.2, 23.8 } }, -- 완료 보고 좌표 (생략 시 기존 QuestieDB 완료 NPC 위치 사용)
+--     },
+-- },
+-- [예시 2] DB 스폰이 누락되어 특정 인던/지역 진입 시 무조건 띄워야 하는 경우
+-- [퀘스트ID] = {
+--     zones = { [1584] = true, [1585] = true },
+-- },
+local CUSTOM_QUEST_DB = {
+    -- [4262] 멸망의 파이론: 검은바위 산(25) 및 양쪽 입구 세부 지역에서 표시
+    [4262] = {
+        zones = { [25] = true },
+        subZones = {
+            ["석공 작업장"] = true,
+            ["갈음질 채석장"] = true,
+            ["작열하는 교각"] = true,
+        },
+        finishes = { [46] = { { 85.4, 70.1 } } },
+    },
+
+    -- [4286] 좋은 물건: 미완료 시 '검은바위 나락(1584, 1585)' 내부에서만 표시 / 완료 시 '불타는 평원(46)' 랄리우스
+    [4286] = {
+        zones = { [1584] = true, [1585] = true },
+        finishes = { [46] = { { 84.6, 68.7 } } },
+    },
+
+    -- [4201] 사랑의 묘약: 미완료 시 '아즈샤라(16)', '운고로 분화구(490)'에서 표시 / 완료 시 '검은바위 나락(1584, 1585)'
+    [4201] = {
+        zones = { [16] = true, [490] = true },
+        finishes = { [1584] = { { 50.0, 50.0 } }, [1585] = { { 50.0, 50.0 } } },
+    },
+
+    -- [4866] 여왕거미의 독: 미완료 시 '검은바위 첨탑(1583)' 내부에서만 표시 / 완료 시 '불타는 평원(46)' 털보 존
+    [4866] = {
+        zones = { [1583] = true },
+        finishes = { [46] = { { 65.0, 23.8 } } },
+    },
+}
+
+-- CUSTOM_QUEST_DB에 등록된 퀘스트를 최우선으로 판별하는 사전 루틴
+-- 반환값: true(표시), false(숨김), nil(등록되지 않음 -> 기존 QuestieDB 로직 진행)
+local function CheckCustomQuestDB(questID, isComplete, validZoneSet, isField, playerUiMapID, px, py)
+    local custom = CUSTOM_QUEST_DB[questID]
+    if not custom then
+        return nil
+    end
+
+    if custom.neverShow then return false end
+    if custom.alwaysShow then return true end
+
+    -- 1. 완료 상태일 때: 커스텀 finishes가 정의되어 있으면 우선 검사
+    if isComplete == true or isComplete == 1 then
+        if custom.finishes then
+            return HasValidSpawns(custom.finishes, validZoneSet, isField, playerUiMapID, px, py, true, false)
+        end
+        return nil
+    end
+
+    -- 2. 미완료 상태일 때
+    local isDungeon = (custom.forceDungeon ~= nil) and custom.forceDungeon or false
+    local allowRadius = isField and (not isDungeon)
+
+    if type(custom.zones) == "table" then
+        for zId in pairs(validZoneSet) do
+            if custom.zones[zId] then
+                return true
+            end
+        end
+    end
+
+    if type(custom.subZones) == "table" then
+        local curSubZone = GetSubZoneText() or ""
+        if curSubZone ~= "" and custom.subZones[curSubZone] then
+            return true
+        end
+    end
+
+    if type(custom.spawns) == "table" then
+        if HasValidSpawns(custom.spawns, validZoneSet, isField, playerUiMapID, px, py, allowRadius, isDungeon) then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- Questie DB에서 해당 퀘스트가 현재 위치/지역에 표시되어야 하는지 판별
 local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isField, playerUiMapID, px, py)
+    -- [최우선 루틴] CUSTOM_QUEST_DB에 등록된 퀘스트인지 먼저 확인
+    local customResult = CheckCustomQuestDB(questID, isComplete, validZoneSet, isField, playerUiMapID, px, py)
+    if customResult ~= nil then
+        return customResult
+    end
+
     if not QuestieDB or not ZoneDB then return false end
     local quest = QuestieDB.GetQuest(questID)
     if not quest then return false end
@@ -536,10 +630,6 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
         if not hasObjectives or not hasAnySpawnInDB then
             return true
         end
-        -- 인던 내부에서 해당 인던 소속의 단일 목표 퀘스트가 DB 좌표 오류로 누락되는 경우 구제 (여왕거미의 독 등)
-        if not isField and clientObjs and #clientObjs == 1 then
-            return true
-        end
     end
 
     return false
@@ -635,7 +725,6 @@ local function CollectInstanceAreaIDs(instanceID, instName, realZone, validZoneS
 
     return foundAny
 end
-
 
 -- 화면 갱신 함수
 local function UpdateTracker(debugMode)
@@ -735,7 +824,7 @@ local function UpdateTracker(debugMode)
 
     for i = 1, numEntries do
         local info = C_QuestLog.GetInfo(i)
-        if info and not info.isHeader and not info.isHidden and info.questID and info.questID > 0 
+        if info and not info.isHeader and not info.isHidden and info.questID and info.questID > 0
             and info.title and info.title ~= "" then
             local isComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID)) and true or false
             local matched = false
@@ -770,7 +859,6 @@ local function UpdateTracker(debugMode)
     end
 
     local foundCount = #sortedQuests
-
     for _, qData in ipairs(sortedQuests) do
         local i = qData.questLogIndex
         local info = qData.info
@@ -883,7 +971,7 @@ local function UpdateTracker(debugMode)
         emptyLine:SetPoint("TOPLEFT", f, "TOPLEFT", 8, yOffset)
         emptyLine:SetText("|cff999999현재 지역에서 진행/완료할 퀘스트 없음|r")
         emptyLine:Show()
-        lineIdx = lineIdx + 1 -- <-- 이 한 줄이 빠지면 바로 아래 루프에서 Hide() 됩니다!
+        lineIdx = lineIdx + 1
         yOffset = yOffset - 20
     end
 
@@ -914,17 +1002,6 @@ C_Timer.NewTicker(2.0, function()
     end
 end)
 
--- 슬래시 명령어 (/mzt, /mzt reset) 등록
-SLASH_MYZONETRACKER1 = "/mzt"
-SlashCmdList["MYZONETRACKER"] = function(msg)
-    msg = (msg or ""):lower():trim()
-    if msg == "reset" or msg == "초기화" then
-        ResetTrackerPosition()
-    else
-        UpdateTracker(true)
-    end
-end
-
 -- 이벤트 등록
 f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
@@ -953,14 +1030,19 @@ f:SetScript("OnEvent", function(self, event)
     end
 end)
 
--- 디버그용 슬래시 명령어: /mzt (현재 위치 및 전체 퀘스트 판정 결과) / /mzt 퀘스트ID (DB 상세 조회)
+-- 통합 슬래시 명령어 (/mzt, /mzt reset, /mzt 퀘스트ID)
 SLASH_MYZONETRACKER1 = "/mzt"
 SlashCmdList["MYZONETRACKER"] = function(msg)
     local arg = strtrim(msg or "")
-    local qid = tonumber(arg)
+    local lowerArg = arg:lower()
 
+    if lowerArg == "reset" or lowerArg == "초기화" then
+        ResetTrackerPosition()
+        return
+    end
+
+    local qid = tonumber(arg)
     if qid then
-        -- 특정 퀘스트 ID의 Questie DB 상세 구조 및 스폰 구역 번호 출력
         if not QuestieDB then
             print("|cffff3333[MZT]|r QuestieDB가 로드되지 않았습니다.")
             return
@@ -970,7 +1052,8 @@ SlashCmdList["MYZONETRACKER"] = function(msg)
             print(string.format("|cffff3333[MZT]|r 퀘스트 ID %d를 DB에서 찾을 수 없습니다.", qid))
             return
         end
-        print(string.format("|cff00ccff[MZT DB 조회]|r [%d] %s (zoneOrSort: %s)", qid, tostring(q.name), tostring(q.zoneOrSort)))
+        print(string.format("|cff00ccff[MZT DB 조회]|r [%d] %s (zoneOrSort: %s | 커스텀DB등록: %s)",
+            qid, tostring(q.name), tostring(q.zoneOrSort), CUSTOM_QUEST_DB[qid] and "예" or "아니오"))
         local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(qid, "objectives")
         if type(objs) == "table" then
             for t = 1, 4 do
@@ -1023,7 +1106,8 @@ SlashCmdList["MYZONETRACKER"] = function(msg)
             local q = QuestieDB and QuestieDB.GetQuest(info.questID)
             local zSort = q and q.zoneOrSort or "?"
             local comp = C_QuestLog.IsComplete(info.questID) and "완료" or "진행"
-            print(string.format("  [%d] %s (%s, zoneOrSort:%s)", info.questID, tostring(info.title), comp, tostring(zSort)))
+            local customMark = CUSTOM_QUEST_DB[info.questID] and " [커스텀DB]" or ""
+            print(string.format("  [%d] %s (%s, zoneOrSort:%s)%s", info.questID, tostring(info.title), comp, tostring(zSort), customMark))
         end
     end
 end
