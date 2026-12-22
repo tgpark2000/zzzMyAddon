@@ -54,6 +54,14 @@ local function NormalizeUserName(raw)
     return strtrim(raw):gsub("%s+", " ")
 end
 
+-- 반드시 IsSafeString 선언보다 아래에 위치해야 합니다
+local function IsChannelBlockedUser(raw)
+    if not IsSafeString(raw) then return false end
+    local clean = raw:gsub("%-.*$", ""):match("^%s*(.-)%s*$")
+    local memos = zzzMyAddonDB and zzzMyAddonDB.PlayerMemos
+    return (clean and memos and memos[clean] and memos[clean].chanBlocked) and true or false
+end
+
 chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _, _, arg8, arg9)
     if event == "ADDON_LOADED" and arg1 == addonName then
         zzzMyAddonCharDB = zzzMyAddonCharDB or {}
@@ -103,6 +111,18 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
     if exp then
         if GetServerTime() < exp then return end
         zzzMyAddon_IgnoredUsers[cleanSender] = nil
+    end
+
+    local cleanSender = NormalizeUserName(sender)
+    local exp = cleanSender and zzzMyAddon_IgnoredUsers and zzzMyAddon_IgnoredUsers[cleanSender]
+    if exp then
+        if GetServerTime() < exp then return end
+        zzzMyAddon_IgnoredUsers[cleanSender] = nil
+    end
+
+    -- [추가] 메모 UI에서 '채널차단' 설정된 유저의 키워드 알람 자동 무시
+    if IsChannelBlockedUser(sender) then
+        return
     end
 
     -- 1. 등록된 키워드와 대조 (영문 대소문자 무시)
