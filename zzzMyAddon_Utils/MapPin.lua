@@ -150,8 +150,11 @@ local function ShowWaypointPasteUI()
         eb:SetMultiLine(true)
         eb:SetFontObject(ChatFontNormal)
         eb:SetWidth(365)
-        eb:SetAutoFocus(true)
-        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        eb:SetAutoFocus(false) -- true에서 false로 변경
+        eb:SetScript("OnEscapePressed", function(self)
+            self:ClearFocus()
+            f:Hide()
+        end)
         sf:SetScrollChild(eb)
         f.editBox = eb
 
