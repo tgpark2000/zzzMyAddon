@@ -30,9 +30,9 @@ header:SetFrameRef("targetBtn", targetBtn)
 header:SetAttribute("cursorIdx", 0)
 header:SetAttribute("numUnits", 0)
 
+-- 1. 초기화 부분: TOOLTIP 고정 제거 및 마우스 클릭 통과 설정
 local cursorBox = CreateFrame("Frame", "zzzRaidCursorBox", UIParent)
-cursorBox:SetFrameStrata("TOOLTIP")
-cursorBox:SetFrameLevel(100)
+cursorBox:EnableMouse(false)
 cursorBox:Hide()
 
 local edges = {}
@@ -75,12 +75,18 @@ local function TryAddFrame(f)
 	end
 end
 
+-- 1. 프레임 수집 보완 (그룹별 정렬 모드 대응)
 local function CollectVisibleRaidFrames()
 	wipe(activeFrames)
 	wipe(seenFrames)
 
 	for i = 1, 40 do
 		TryAddFrame(_G["CompactRaidFrame" .. i])
+	end
+	for g = 1, 8 do
+		for m = 1, 5 do
+			TryAddFrame(_G["CompactRaidGroup" .. g .. "Member" .. m])
+		end
 	end
 	for i = 1, 5 do
 		TryAddFrame(_G["CompactPartyFrameMember" .. i])
@@ -122,13 +128,19 @@ local function FindBestNeighbor(cur, dir)
 	return bestIdx
 end
 
+-- 2. 커서 위치 업데이트 함수 수정: 대상 프레임의 계층(Strata)을 따라가도록 변경
 local function UpdateCursorVisual(idx)
 	local entry = activeFrames[idx]
 	if entry and entry.frame and entry.frame:IsShown() then
+		local f = entry.frame
+		cursorBox:SetParent(f)
+		cursorBox:SetFrameStrata(f:GetFrameStrata())
+		cursorBox:SetFrameLevel(f:GetFrameLevel() + 5)
 		cursorBox:ClearAllPoints()
-		cursorBox:SetAllPoints(entry.frame)
+		cursorBox:SetAllPoints(f)
 		cursorBox:Show()
 	else
+		cursorBox:SetParent(UIParent)
 		cursorBox:Hide()
 	end
 end
@@ -221,7 +233,6 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("GROUP_ROSTER_UPDATE")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-ev:RegisterEvent("RAID_ROSTER_UPDATE")
 ev:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
 ev:RegisterEvent("CVAR_UPDATE")
 ev:SetScript("OnEvent", function(_, event, arg1)
@@ -236,3 +247,60 @@ SlashCmdList["ZZZRAIDCURSOR"] = function()
 	RebuildRaidCursor()
 	print("|cffffd700[zzzRaidCursor]|r 패드모드: " .. tostring(IsPadModeOn()) .. " / 파티여부: " .. tostring(IsInGroup()) .. " / 프레임: " .. #activeFrames .. "개")
 end
+
+
+--[[
+** 스킬 매크로 활용 예시 **
+
+1. [기본형] 해제 / 보호막 / 단일 버프 (아군 타겟 우선 -> 커서 대상(적 타겟 복귀) -> 솔로 시 본인)
+#showtooltip 하급 저주 해제
+/cast [@target,help,nodead] 하급 저주 해제
+/stopmacro [@target,help,nodead]
+/click zzzRaidCursorSetTarget
+/cast [@target,help,nodead] 하급 저주 해제
+/targetlasttarget [help]
+/stopmacro [group]
+/cast [@player] 하급 저주 해제
+
+2. [장거리 버프형] 신비한 지능 등 (커서 대상에게 버프만 걸고 적 타겟 유지)
+#showtooltip 신비한 지능
+/cast [@target,help,nodead] 신비한 지능
+/stopmacro [@target,help,nodead]
+/click zzzRaidCursorSetTarget
+/cast [@target,help,nodead] 신비한 지능
+/targetlasttarget [help]
+/stopmacro [group]
+/cast [@player] 신비한 지능
+
+3. [마법사 전용: 마법 감지 / 마법 훔치기 겸용] 적이 있으면 적에게 쓰고, 아군 커서 상황이면 아군에게 시전
+#showtooltip 마법 감지
+/cast [@target,harm,nodead] 마법 감지
+/stopmacro [@target,harm,nodead]
+/click zzzRaidCursorSetTarget
+/cast [@target,help,nodead] 하급 저주 해제
+/targetlasttarget [help]
+
+4. [마법사 파티 유틸: 주시 대상 양변 + 해제 통합형]
+   (일반 누르기 = 커서 대상 저주 해제 / Shift(또는 설정한 조합키) = 주시 대상 변이)
+#showtooltip [mod:shift] 변이; 하급 저주 해제
+/cast [mod:shift,@focus,harm,nodead] 변이
+/stopmacro [mod:shift]
+/cast [@target,help,nodead] 하급 저주 해제
+/stopmacro [@target,help,nodead]
+/click zzzRaidCursorSetTarget
+/cast [@target,help,nodead] 하급 저주 해제
+/targetlasttarget [help]
+/stopmacro [group]
+/cast [@player] 하급 저주 해제
+
+5. [추후 힐러 부캐용: 시전 취소 포함 긴급 치유] (시전 중인 스킬을 끊고 커서 대상에게 즉시 힐)
+#showtooltip 신속한 치유
+/stopcasting
+/cast [@target,help,nodead] 신속한 치유
+/stopmacro [@target,help,nodead]
+/click zzzRaidCursorSetTarget
+/cast [@target,help,nodead] 신속한 치유
+/targetlasttarget [help]
+/stopmacro [group]
+/cast [@player] 신속한 치유
+--]]
