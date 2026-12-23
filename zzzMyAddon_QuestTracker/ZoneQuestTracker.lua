@@ -556,19 +556,15 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
         if clientObjs and #clientObjs == #flatDBObjs then
             for idx, dbObj in ipairs(flatDBObjs) do
                 if not clientObjs[idx].finished then
-                    if not (isField and isDungeonQuest and dbObj.type ~= "item") then
-                        if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
-                            return true
-                        end
+                    if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
+                        return true
                     end
                 end
             end
         else
             for _, dbObj in ipairs(flatDBObjs) do
-                if not (isField and isDungeonQuest and dbObj.type ~= "item") then
-                    if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
-                        return true
-                    end
+                if IsSingleObjectiveInZone(dbObj.type, dbObj.id, validZoneSet, isField, playerUiMapID, px, py, allowRadiusCheck, isDungeonQuest) then
+                    return true
                 end
             end
         end
@@ -884,9 +880,11 @@ local function UpdateTracker(debugMode)
 
         if rawTag == "던전" or rawTag == "Dungeon" or tagID == 81 then
             levelPlus = "D"
-        elseif rawTag == "정예" or rawTag == "공격대" or rawTag == "영웅"
-            or rawTag == "Elite" or rawTag == "Raid" or rawTag == "Heroic"
-            or tagID == 1 or tagID == 62 or tagID == 85 then
+        elseif rawTag == "공격대" or rawTag == "Raid" or tagID == 62 then
+            levelPlus = "R"
+        elseif rawTag == "정예" or rawTag == "영웅"
+            or rawTag == "Elite" or rawTag == "Heroic"
+            or tagID == 1 or tagID == 85 then
             levelPlus = "+"
         end
 
