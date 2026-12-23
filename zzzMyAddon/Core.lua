@@ -66,14 +66,16 @@ hooksecurefunc("SetItemRef", function(link)
     end
 end)
 
--- 블리자드 오류 핸들러에 알림 연결 (오류창 자동 팝업은 억제하고 기록만 유지)
+-- 블리자드 오류 핸들러에 알림 연결 (scriptErrors가 꺼져 있을 때만 팝업 숨김)
 local origErrorHandler = geterrorhandler()
 seterrorhandler(function(errMsg)
     NotifyLuaErrorToChat(errMsg)
     if origErrorHandler then
         origErrorHandler(errMsg)
     end
-    if not InCombatLockdown() and ScriptErrorsFrame and ScriptErrorsFrame:IsShown() then
-        ScriptErrorsFrame:Hide()
+    if GetCVar("scriptErrors") ~= "1" then
+        if not InCombatLockdown() and ScriptErrorsFrame and ScriptErrorsFrame:IsShown() then
+            ScriptErrorsFrame:Hide()
+        end
     end
 end)

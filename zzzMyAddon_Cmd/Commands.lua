@@ -20,6 +20,7 @@ SlashCmdList["ZZZLUAERROR"] = function(msg)
         return
     elseif msg == "off" or msg == "0" or msg == "끄기" then
         SetCVar("scriptErrors", "0")
+        if ScriptErrorsFrame then ScriptErrorsFrame:Hide() end
         ns.Print("Lua 오류 자동 팝업: |cffff5555꺼짐|r")
         return
     end
@@ -27,12 +28,12 @@ SlashCmdList["ZZZLUAERROR"] = function(msg)
     if BugSack and BugSack.OpenSack then
         BugSack:OpenSack()
     elseif ScriptErrorsFrame then
-        if UIErrorsFrame then UIErrorsFrame:Hide() end
         ScriptErrorsFrame:Show()
     else
         ns.Print("표시할 수 있는 오류창 프레임이 없습니다.")
     end
 end
+
 
 local function DumpPadSlots()
     local db, pages = zzzMyAddonExtraDB, ns.GetActiveExtraPages and ns.GetActiveExtraPages()
