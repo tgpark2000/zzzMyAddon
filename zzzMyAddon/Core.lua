@@ -33,7 +33,7 @@ taintFrame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 taintFrame:RegisterEvent("ADDON_ACTION_BLOCKED")
 taintFrame:SetScript("OnEvent", function(_, eventName, targetAddon, targetFunc)
     print(string.format("|cffff3333[오류]|r %s: %s (%s)", eventName, tostring(targetAddon), tostring(targetFunc)))
-    local trace = debugstack(2, 6, 0)
+    local trace = debugstack(2, 15, 0)
     if trace and trace ~= "" then
         print("|cffffaa00[추적]|r " .. trace:gsub("\n", " -> "))
     end
