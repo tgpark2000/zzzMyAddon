@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: UI Bug Fixes
+## Notes: 기본 UI 임시 패치 모듈 (EquipmentFlyout 등)
+## Dependencies: zzzMyAddon
+
+zzzFix_EquipmentFlyout.lua
