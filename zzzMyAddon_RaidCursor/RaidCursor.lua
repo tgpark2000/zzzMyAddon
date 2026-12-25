@@ -10,7 +10,7 @@ local KEYS = {
 local BORDER_SIZE = 3
 local BORDER_COLOR = { 1.0, 0.85, 0.1, 1.0 }
 
--- 패드 모드 활성화 여부 판별 (zzzMyAddon 자체 함수 + 와우 기본 게임패드 활성 상태 동시 체크)
+-- 패드 모드 활성화 여부 판별
 local function IsPadModeOn()
 	if ns.IsGamepadActive and ns.IsGamepadActive() then
 		return true
@@ -30,7 +30,6 @@ header:SetFrameRef("targetBtn", targetBtn)
 header:SetAttribute("cursorIdx", 0)
 header:SetAttribute("numUnits", 0)
 
--- 1. 초기화 부분: TOOLTIP 고정 제거 및 마우스 클릭 통과 설정
 local cursorBox = CreateFrame("Frame", "zzzRaidCursorBox", UIParent)
 cursorBox:EnableMouse(false)
 cursorBox:Hide()
@@ -59,65 +58,100 @@ edges[4]:SetWidth(BORDER_SIZE)
 
 local activeFrames = {}
 local seenFrames = {}
+local seenUnits = {}
 
+-- [핵심 수정 1] IsShown() 대신 IsVisible()을 사용하여 부모까지 실제 화면에 보이는 프레임만 수집
 local function TryAddFrame(f)
-	if f and not seenFrames[f] and f:IsShown() and f.unit and UnitExists(f.unit) then
-		local l, b, w, h = f:GetRect()
-		if l and b and w and h and w > 0 and h > 0 then
-			seenFrames[f] = true
-			activeFrames[#activeFrames + 1] = {
-				frame = f,
-				unit = f.unit,
-				cx = l + (w * 0.5),
-				cy = b + (h * 0.5),
-			}
-		end
+	if not f or seenFrames[f] then return end
+	if not f:IsVisible() then return end
+
+	local unit = f.unit
+	if not unit or not UnitExists(unit) then return end
+
+	-- 동일 유닛 중복 등록 방지
+	local guid = UnitGUID(unit)
+	if guid and seenUnits[guid] then return end
+
+	local l, b, w, h = f:GetRect()
+	if l and b and w and h and w > 5 and h > 5 then
+		seenFrames[f] = true
+		if guid then seenUnits[guid] = true end
+		activeFrames[#activeFrames + 1] = {
+			frame = f,
+			unit = unit,
+			cx = l + (w * 0.5),
+			cy = b + (h * 0.5),
+			w = w,
+			h = h,
+		}
 	end
 end
 
--- 1. 프레임 수집 보완 (그룹별 정렬 모드 대응)
+-- [핵심 수정 2] 공격대 여부(IsInRaid)에 따라 실제 사용 중인 프레임 그룹만 정확히 수집
 local function CollectVisibleRaidFrames()
 	wipe(activeFrames)
 	wipe(seenFrames)
+	wipe(seenUnits)
 
-	for i = 1, 40 do
-		TryAddFrame(_G["CompactRaidFrame" .. i])
-	end
-	for g = 1, 8 do
+	if IsInRaid() then
+		for g = 1, 8 do
+			for m = 1, 5 do
+				TryAddFrame(_G["CompactRaidGroup" .. g .. "Member" .. m])
+			end
+		end
+		for i = 1, 40 do
+			TryAddFrame(_G["CompactRaidFrame" .. i])
+		end
+	else
+		-- 일반 5인 파티 (공격대 형식 파티창 사용 시와 기본 파티창 모두 대응)
+		for i = 1, 5 do
+			TryAddFrame(_G["CompactPartyFrameMember" .. i])
+		end
+		for i = 1, 5 do
+			TryAddFrame(_G["CompactRaidFrame" .. i])
+		end
 		for m = 1, 5 do
-			TryAddFrame(_G["CompactRaidGroup" .. g .. "Member" .. m])
+			TryAddFrame(_G["CompactRaidGroup1Member" .. m])
 		end
 	end
-	for i = 1, 5 do
-		TryAddFrame(_G["CompactPartyFrameMember" .. i])
-	end
 
+	-- 좌상단 -> 우하단 순서로 정렬
 	table.sort(activeFrames, function(a, b)
-		if math.abs(a.cy - b.cy) > 5 then
+		if math.abs(a.cy - b.cy) > (a.h * 0.4) then
 			return a.cy > b.cy
 		end
 		return a.cx < b.cx
 	end)
 end
 
+-- [핵심 수정 3] 프레임 격자 밖으로 절대 벗어나지 않는 엄격한 방향 탐색
 local function FindBestNeighbor(cur, dir)
 	local bestIdx, bestScore = nil, 999999999
+	local minStepX = cur.w * 0.5
+	local minStepY = cur.h * 0.5
+
 	for idx, cand in ipairs(activeFrames) do
 		if cand ~= cur then
 			local dx = cand.cx - cur.cx
 			local dy = cand.cy - cur.cy
+			local absDx = math.abs(dx)
+			local absDy = math.abs(dy)
 			local valid, primary, cross = false, 0, 0
-			if dir == "UP" and dy > 5 then
-				valid, primary, cross = true, dy, math.abs(dx)
-			elseif dir == "DOWN" and dy < -5 then
-				valid, primary, cross = true, -dy, math.abs(dx)
-			elseif dir == "LEFT" and dx < -5 then
-				valid, primary, cross = true, -dx, math.abs(dy)
-			elseif dir == "RIGHT" and dx > 5 then
-				valid, primary, cross = true, dx, math.abs(dy)
+
+			-- 수평/수직 한 줄 배치일 때 반대 방향키를 눌러도 절대 엉뚱한 칸으로 튀지 않도록 최소 이동 임계값(프레임 크기 절반 이상) 적용
+			if dir == "UP" and dy > minStepY and absDy >= absDx * 0.8 then
+				valid, primary, cross = true, dy, absDx
+			elseif dir == "DOWN" and dy < -minStepY and absDy >= absDx * 0.8 then
+				valid, primary, cross = true, -dy, absDx
+			elseif dir == "LEFT" and dx < -minStepX and absDx >= absDy * 0.8 then
+				valid, primary, cross = true, -dx, absDy
+			elseif dir == "RIGHT" and dx > minStepX and absDx >= absDy * 0.8 then
+				valid, primary, cross = true, dx, absDy
 			end
+
 			if valid then
-				local score = primary + (cross * 2.5)
+				-- 같은 열/행 직선상에 있는 프레임을 최우선 선택 (가중치 4.0)
+				local score = primary + (cross * 4.0)
 				if score < bestScore then
 					bestScore = score
 					bestIdx = idx
@@ -128,10 +162,9 @@ local function FindBestNeighbor(cur, dir)
 	return bestIdx
 end
 
--- 2. 커서 위치 업데이트 함수 수정: 대상 프레임의 계층(Strata)을 따라가도록 변경
 local function UpdateCursorVisual(idx)
 	local entry = activeFrames[idx]
-	if entry and entry.frame and entry.frame:IsShown() then
+	if entry and entry.frame and entry.frame:IsVisible() then
 		local f = entry.frame
 		cursorBox:SetParent(f)
 		cursorBox:SetFrameStrata(f:GetFrameStrata())
@@ -189,7 +222,6 @@ local function RebuildRaidCursor()
 
 	header:SetAttribute("useKeyDown", GetCVarBool("ActionButtonUseKeyDown"))
 
-	-- 패드 모드가 켜져 있고 파티/공격대 중일 때만 활성화
 	if not (IsPadModeOn() and IsInGroup()) then
 		header:SetAttribute("numUnits", 0)
 		header:SetAttribute("cursorIdx", 0)
@@ -226,7 +258,6 @@ local function RebuildRaidCursor()
 	end
 end
 
--- 외부(Core 등)에서 패드 모드 토글 시 즉시 호출할 수 있도록 노출
 ns.RebuildRaidCursor = RebuildRaidCursor
 
 local ev = CreateFrame("Frame")
@@ -241,6 +272,13 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 	end
 	C_Timer.After(0.3, RebuildRaidCursor)
 end)
+
+-- 공격대 프레임 레이아웃이 재배치될 때도 커서 맵 자동 갱신
+if CompactRaidFrameContainer_LayoutFrames then
+	hooksecurefunc("CompactRaidFrameContainer_LayoutFrames", function()
+		C_Timer.After(0.1, RebuildRaidCursor)
+	end)
+end
 
 SLASH_ZZZRAIDCURSOR1 = "/rcupdate"
 SlashCmdList["ZZZRAIDCURSOR"] = function()
