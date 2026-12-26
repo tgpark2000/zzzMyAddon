@@ -1,3 +1,6 @@
+local addonName = ...
+local ns = zzzMyAddonNS
+
 local hookedFrames = setmetatable({}, { __mode = "k" })
 local urlBox = nil
 
@@ -48,7 +51,7 @@ local function FormatChatMessage(text)
         if tonumber(num) >= 4 then
             return prefix .. "[" .. num .. "]" .. suffix
         end
-        return nil
+--        return nil
     end)
 
     -- URL 링크 변환
@@ -66,7 +69,11 @@ local function SetupChatFrame(cf, index)
 
     local origAddMessage = cf.AddMessage
     cf.AddMessage = function(self, text, ...)
-        return origAddMessage(self, FormatChatMessage(text), ...)
+        text = FormatChatMessage(text)
+        if ns and ns.AppendMemoTag then
+            text = ns.AppendMemoTag(text)
+        end
+        return origAddMessage(self, text, ...)
     end
 
     local maxLines = (index == 1) and 1000 or 2500

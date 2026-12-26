@@ -50,7 +50,7 @@ local function GetTypeIcon(memoType)
     end
 end
 
-local function AppendMemoTag(line)
+function ns.AppendMemoTag(line)
     if type(line) ~= "string" or (issecretvalue and issecretvalue(line)) then return line end
     if canaccessvalue and not canaccessvalue(line) then return line end
 
@@ -65,27 +65,6 @@ local function AppendMemoTag(line)
     local tag = "|Haddon:zzzMyAddonMemo:" .. who .. "|h" .. GetTypeIcon(info.type) .. "|h"
     return line .. " " .. tag
 end
-
-local memoHookedFrames = setmetatable({}, { __mode = "k" })
-
-local function HookMemoChat(cf)
-    if not cf or memoHookedFrames[cf] then return end
-    memoHookedFrames[cf] = true
-    local oldAdd = cf.AddMessage
-    cf.AddMessage = function(self, text, ...)
-        return oldAdd(self, AppendMemoTag(text), ...)
-    end
-end
-
-for idx = 1, (NUM_CHAT_WINDOWS or 10) do
-    HookMemoChat(_G["ChatFrame" .. idx])
-end
-
-hooksecurefunc("FCF_OpenTemporaryWindow", function()
-    for idx = 1, (NUM_CHAT_WINDOWS or 10) do
-        HookMemoChat(_G["ChatFrame" .. idx])
-    end
-end)
 
 local lastWhisperNotify = {}
 local WHISPER_COOLDOWN = 300 -- 5분 (300초)
@@ -239,7 +218,6 @@ local function BuildMemoUI()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    tinsert(UISpecialFrames, "zzzMemoEditUI")
 
     local listBox = CreateFrame("Frame", nil, f, "BackdropTemplate")
     listBox:SetPoint("TOPLEFT", 12, -32)

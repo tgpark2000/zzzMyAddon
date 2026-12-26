@@ -10,4 +10,3 @@ JumpSound.lua
 TooltipVerdict.lua
 QuickMail.lua
 MountTrinket.lua
-ShortChannel.lua

@@ -113,13 +113,6 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
         zzzMyAddon_IgnoredUsers[cleanSender] = nil
     end
 
-    local cleanSender = NormalizeUserName(sender)
-    local exp = cleanSender and zzzMyAddon_IgnoredUsers and zzzMyAddon_IgnoredUsers[cleanSender]
-    if exp then
-        if GetServerTime() < exp then return end
-        zzzMyAddon_IgnoredUsers[cleanSender] = nil
-    end
-
     -- [추가] 메모 UI에서 '채널차단' 설정된 유저의 키워드 알람 자동 무시
     if IsChannelBlockedUser(sender) then
         return
