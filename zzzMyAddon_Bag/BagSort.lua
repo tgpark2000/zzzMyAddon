@@ -3,9 +3,22 @@ local ns = zzzMyAddonNS
 
 local DEFAULT_THRESHOLD, isAutoSorting, needsBagSort = 10, false, true
 
+-- 캐릭터별 DB 반환 및 기존 계정 공용 설정 자동 마이그레이션
+local function GetCharDB()
+    if type(zzzMyAddonCharDB) ~= "table" then
+        zzzMyAddonCharDB = {}
+    end
+    if zzzMyAddonCharDB.bagSortThreshold == nil and type(zzzMyAddonDB) == "table" and type(zzzMyAddonDB.bagSortThreshold) == "number" then
+        zzzMyAddonCharDB.bagSortThreshold = zzzMyAddonDB.bagSortThreshold
+        zzzMyAddonCharDB.lastBagSortThreshold = zzzMyAddonDB.lastBagSortThreshold
+    end
+    return zzzMyAddonCharDB
+end
+
 local function GetSortThreshold()
-    if type(zzzMyAddonDB) == "table" and type(zzzMyAddonDB.bagSortThreshold) == "number" then
-        return zzzMyAddonDB.bagSortThreshold
+    local db = GetCharDB()
+    if type(db.bagSortThreshold) == "number" then
+        return db.bagSortThreshold
     end
     return DEFAULT_THRESHOLD
 end
@@ -14,16 +27,27 @@ local watch = CreateFrame("Frame")
 watch:RegisterEvent("BAG_UPDATE_DELAYED")
 watch:SetScript("OnEvent", function() if not isAutoSorting then needsBagSort = true end end)
 
+-- 일반 가방(0~4번, family == 0)만 집계 (재료 가방 및 특수 가방 완전 제외)
 local function GetNormalBagStats()
     local total, free = 0, 0
-    for bagID = 0, (NUM_BAG_SLOTS or 4) do
-        local slots = C_Container.GetContainerNumSlots(bagID)
-        if slots and slots > 0 then
-            local f, family = C_Container.GetContainerNumFreeSlots(bagID)
-            if family == 0 then total, free = total + slots, free + (f or 0) end
+    local reagentBagID = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
+
+    for bagID = 0, 4 do
+        if bagID ~= reagentBagID then
+            local slots = C_Container.GetContainerNumSlots(bagID)
+            if slots and slots > 0 then
+                local f, family = C_Container.GetContainerNumFreeSlots(bagID)
+                -- family == 0 인 일반 가방만 총 슬롯과 빈 슬롯에 포함
+                if family == 0 then
+                    total = total + slots
+                    free = free + (f or 0)
+                end
+            end
         end
     end
-    return (total == 0) and 100 or ((free / total) * 100), free, total
+
+    local ratio = (total == 0) and 100 or ((free / total) * 100)
+    return ratio, free, total
 end
 
 local function RunBagSort()
@@ -38,7 +62,7 @@ ns.DoSortBags = RunBagSort
 SLASH_MYSORTBAGS1, SLASH_MYSORTBAGS2 = "/sortbags", "/가방정리"
 SlashCmdList["MYSORTBAGS"] = function(rawArg)
     if ns.IsCombatBlocked() then return end
-    zzzMyAddonDB = zzzMyAddonDB or {}
+    local db = GetCharDB()
     local arg = strtrim(rawArg or ""):lower()
     local ratio, freeCnt, totalCnt = GetNormalBagStats()
     if arg == "" then
@@ -51,20 +75,20 @@ SlashCmdList["MYSORTBAGS"] = function(rawArg)
             or string.format("자동 정리 기준: |cffffcc00%d%% 이하|r (빈 칸 %d/%d, %.1f%%)", th, freeCnt, totalCnt, ratio))
         return
     elseif arg == "끄기" or arg == "off" then
-        if GetSortThreshold() >= 0 then zzzMyAddonDB.lastBagSortThreshold = GetSortThreshold() end
-        zzzMyAddonDB.bagSortThreshold = -1
+        if GetSortThreshold() >= 0 then db.lastBagSortThreshold = GetSortThreshold() end
+        db.bagSortThreshold = -1
         ns.Print("자동 가방 정리가 |cffff5555비활성화|r되었습니다.")
         return
     elseif arg == "켜기" or arg == "on" then
-        zzzMyAddonDB.bagSortThreshold = zzzMyAddonDB.lastBagSortThreshold or DEFAULT_THRESHOLD
+        db.bagSortThreshold = db.lastBagSortThreshold or DEFAULT_THRESHOLD
         needsBagSort = true
-        ns.Print(string.format("자동 가방 정리가 |cff00ff00활성화|r되었습니다. (%d%% 이하)", zzzMyAddonDB.bagSortThreshold))
+        ns.Print(string.format("자동 가방 정리가 |cff00ff00활성화|r되었습니다. (%d%% 이하)", db.bagSortThreshold))
         return
     end
     local pct = tonumber((arg:gsub("%%", "")))
     if pct and pct >= 0 and pct <= 100 then
         local v = math.floor(pct)
-        zzzMyAddonDB.bagSortThreshold, zzzMyAddonDB.lastBagSortThreshold, needsBagSort = v, v, true
+        db.bagSortThreshold, db.lastBagSortThreshold, needsBagSort = v, v, true
         ns.Print(string.format("자동 정리 기준: |cffffcc00%d%% 이하|r", v))
     else
         ns.Print("사용법: /가방정리 [0~100 | 켜기 | 끄기 | 상태]")
