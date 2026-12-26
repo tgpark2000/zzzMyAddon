@@ -138,7 +138,6 @@ local function ShowWaypointPasteUI()
         f:RegisterForDrag("LeftButton")
         f:SetScript("OnDragStart", f.StartMoving)
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
-        tinsert(UISpecialFrames, "zzzMyAddonWayPasteUI")
 
         f.TitleText:SetText("좌표 일괄 붙여넣기 (/way)")
 

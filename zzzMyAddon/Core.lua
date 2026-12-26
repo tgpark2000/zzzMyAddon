@@ -31,7 +31,12 @@ end
 local taintFrame = CreateFrame("Frame")
 taintFrame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 taintFrame:RegisterEvent("ADDON_ACTION_BLOCKED")
+local lastTaintTime = 0
 taintFrame:SetScript("OnEvent", function(_, eventName, targetAddon, targetFunc)
+    local now = GetTime()
+    if (now - lastTaintTime) < 5 then return end
+    lastTaintTime = now
+
     print(string.format("|cffff3333[오류]|r %s: %s (%s)", eventName, tostring(targetAddon), tostring(targetFunc)))
     local trace = debugstack(2, 15, 0)
     if trace and trace ~= "" then

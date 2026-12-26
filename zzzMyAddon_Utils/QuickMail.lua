@@ -42,19 +42,27 @@ SlashCmdList["ZZZMAIL"] = function(raw)
     end
 end
 
-local mailPanel = CreateFrame("Frame", "zzzQuickMailFrame", SendMailFrame)
+local mailPanel = CreateFrame("Frame", "zzzQuickMailFrame", UIParent)
 mailPanel:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 6, -28)
+mailPanel:SetFrameStrata("HIGH")
+mailPanel:Hide()
 local btnPool = {}
 
 local function RefreshMailButtons()
-    if InCombatLockdown() or not (SendMailFrame and SendMailFrame:IsShown()) then mailPanel:Hide(); return end
+    if InCombatLockdown() or not (SendMailFrame and SendMailFrame:IsShown()) then
+        mailPanel:Hide()
+        return
+    end
 
     local me = GetUnitName("player", false)
     local targets = {}
     for _, name in ipairs(GetFactionList()) do
         if name ~= me then table.insert(targets, name) end
     end
-    if #targets == 0 then mailPanel:Hide(); return end
+    if #targets == 0 then
+        mailPanel:Hide()
+        return
+    end
 
     mailPanel:SetSize(130, #targets * 26 + 8)
     for idx, fullName in ipairs(targets) do
@@ -77,3 +85,4 @@ local function RefreshMailButtons()
 end
 
 SendMailFrame:HookScript("OnShow", RefreshMailButtons)
+SendMailFrame:HookScript("OnHide", function() mailPanel:Hide() end)
