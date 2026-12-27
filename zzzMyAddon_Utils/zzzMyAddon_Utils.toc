@@ -8,3 +8,4 @@ AutoSell.lua
 AngleurSync.lua
 JumpSound.lua
 QuickMail.lua
+ZoomLock.lua
