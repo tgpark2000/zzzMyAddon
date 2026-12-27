@@ -3,4 +3,5 @@
 ## Notes: Current Zone Quest Tracker (Questie DB)
 ## Dependencies: zzzMyAddon, Questie
 
+QuestData.lua
 ZoneQuestTracker.lua

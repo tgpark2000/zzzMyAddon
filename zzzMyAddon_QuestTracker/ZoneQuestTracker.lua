@@ -1,5 +1,11 @@
 local addonName = ...
+-- 파일 최상단 (기존 2번째 줄 수정)
+zzzMyAddonNS = zzzMyAddonNS or {}
 local ns = zzzMyAddonNS
+
+-- 기존 CUSTOM_QUEST_DB, EXTRA_INSTANCE_AREA_IDS 정의 위치에 대체
+local CUSTOM_QUEST_DB = ns.CUSTOM_QUEST_DB or {}
+local EXTRA_INSTANCE_AREA_IDS = ns.EXTRA_INSTANCE_AREA_IDS or {}
 local QuestieDB, ZoneDB
 
 local f = CreateFrame("Frame", "MyZoneTrackerFrame", UIParent, "BackdropTemplate")
@@ -404,55 +410,6 @@ local function IsDungeonCategoryQuest(questID, quest)
     return false
 end
 
--- ============================================================================
--- [커스텀 퀘스트 DB] QuestieDB 정보가 부실하거나 예외 판정이 필요한 퀘스트 정의
--- ============================================================================
--- [예시 1] 던전 태그가 붙어있지만 실제 수행은 던전 밖 특정 지역/좌표에서 진행하는 경우
--- [퀘스트ID] = {
---     forceDungeon = false, -- 던전 제한 해제 (야외 반경 체크 허용)
---     zones = { [46] = true }, -- 특정 AreaID(예: 불타는 평원=46) 진입 시 표시
---     spawns = {
---         [46] = { { 25.4, 24.1 } }, -- 커스텀 수행 좌표 (AreaID = { {x, y}, ... })
---     },
---     finishes = {
---         [46] = { { 65.2, 23.8 } }, -- 완료 보고 좌표 (생략 시 기존 QuestieDB 완료 NPC 위치 사용)
---     },
--- },
--- [예시 2] DB 스폰이 누락되어 특정 인던/지역 진입 시 무조건 띄워야 하는 경우
--- [퀘스트ID] = {
---     zones = { [1584] = true, [1585] = true },
--- },
-local CUSTOM_QUEST_DB = {
-    -- [4262] 멸망의 파이론: 검은바위 산(25) 및 양쪽 입구 세부 지역에서 표시
-    [4262] = {
-        zones = { [25] = true },
-        subZones = {
-            ["석공 작업장"] = true,
-            ["갈음질 채석장"] = true,
-            ["작열하는 교각"] = true,
-        },
-        finishes = { [46] = { { 85.4, 70.1 } } },
-    },
-
-    -- [4286] 좋은 물건: 미완료 시 '검은바위 나락(1584, 1585)' 내부에서만 표시 / 완료 시 '불타는 평원(46)' 랄리우스
-    [4286] = {
-        zones = { [1584] = true, [1585] = true },
-        finishes = { [46] = { { 84.6, 68.7 } } },
-    },
-
-    -- [4201] 사랑의 묘약: 미완료 시 '아즈샤라(16)', '운고로 분화구(490)'에서 표시 / 완료 시 '검은바위 나락(1584, 1585)'
-    [4201] = {
-        zones = { [16] = true, [490] = true },
-        finishes = { [1584] = { { 50.0, 50.0 } }, [1585] = { { 50.0, 50.0 } } },
-    },
-
-    -- [4866] 여왕거미의 독: 미완료 시 '검은바위 첨탑(1583)' 내부에서만 표시 / 완료 시 '불타는 평원(46)' 털보 존
-    [4866] = {
-        zones = { [1583] = true },
-        finishes = { [46] = { { 65.0, 23.8 } } },
-    },
-}
-
 -- CUSTOM_QUEST_DB에 등록된 퀘스트를 최우선으로 판별하는 사전 루틴
 -- 반환값: true(표시), false(숨김), nil(등록되지 않음 -> 기존 QuestieDB 로직 진행)
 local function CheckCustomQuestDB(questID, isComplete, validZoneSet, isField, playerUiMapID, px, py)
@@ -630,11 +587,6 @@ local function IsQuestValidForLocation(questID, isComplete, validZoneSet, isFiel
 
     return false
 end
-
-
-local EXTRA_INSTANCE_AREA_IDS = {
-    [230] = { 1584, 1585 }, -- 검은바위 나락 (1585: 어둠괴철로 도시/산의 정수 구역)
-}
 
 -- Questie ZoneDB에서 현재 인던의 모든 유효 AreaID를 추출하는 보조 함수
 local function CollectInstanceAreaIDs(instanceID, instName, realZone, validZoneSet)
