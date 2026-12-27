@@ -2,5 +2,8 @@
 ## Title: zzzMyAddon: Mount & Weapon
 ## Notes: 탈것 장신구/사막의 장미 자동 스왑 및 낚싯대 전투 복구
 ## Dependencies: zzzMyAddon
+## Author: tgpark2000
+## Version: 2.0.0
+## X-License: GPL-3.0
 
 MountTrinket.lua
