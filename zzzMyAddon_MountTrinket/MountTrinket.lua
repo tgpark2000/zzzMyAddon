@@ -1,5 +1,5 @@
 local addonName = ...
-local ns = zzzMyAddonNS
+local ns = zzzMyAddonNS or {}
 
 -- =========================================================================
 -- 1. 상수 및 설정 (세트 이름, 아이콘, 사막 지역, 마부 ID)

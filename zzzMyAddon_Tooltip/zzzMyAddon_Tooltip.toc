@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Tooltip Verdict
+## Notes: 툴팁 경매장/마력 추출/상점 이득 판정 표시
+## Dependencies: zzzMyAddon
+
+TooltipVerdict.lua
