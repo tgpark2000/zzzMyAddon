@@ -431,7 +431,7 @@ OpenMemoEditor = function(rawTarget)
         f.nameBox:SetText(target)
 
         if newBlocked then
-            PrintLocal(string.format("|cffffffff%s|r 님의 글이 |cffff5555채널(공개/수비/파티찾기 등)에서만|r 차단됩니다.", target))
+            PrintLocal(string.format("|cffffffff%s|r 님의 글이 |cffff5555채널(공개/거래/수비/파티찾기 외 사설채널)에서만|r 차단됩니다.", target))
         else
             PrintLocal(string.format("|cffffffff%s|r 님의 채널 차단이 |cff33ff33해제|r되었습니다.", target))
         end
