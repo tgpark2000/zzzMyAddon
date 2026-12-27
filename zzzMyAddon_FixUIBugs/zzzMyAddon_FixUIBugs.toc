@@ -4,3 +4,4 @@
 ## Dependencies: zzzMyAddon
 
 zzzFix_EquipmentFlyout.lua
+zzzFix_GamepadInputSequence.lua
