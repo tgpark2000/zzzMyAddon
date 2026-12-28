@@ -69,24 +69,29 @@ local BOSS_SUBZONES = {
     ["제왕의 옥좌"]     = "BRD",
     ["호드마르 도시"]   = "LBRS",
     ["드라키사스의 둥지"] = "UBRS",
+    ["용의 둥지"]       = "UBRS",
     ["칼날의 제단"]     = "DM_E",
     ["명가의 정원"]     = "DM_W",
     ["고르독의 옥좌"]   = "DM_N",
     ["십자군 광장"]     = "STRAT_L",
     ["도살장"]         = "STRAT_U",
     ["간틀링의 연구실"]  = "SCHOLO",
+    ["소환의 방"]       = "SCHOLO",
 }
+
 
 -- 최종 보스 처치 시 출력되는 대사/감정표현 키워드
 local BOSS_DEATH_YELLS = {
     { key = "ST",       speaker = "에라니쿠스",        text = "자유" },
     { key = "BRD",      speaker = "모이라 브론즈비어드", text = "아니 돼" },
     { key = "UBRS",     speaker = "사령관 드라키사스", text = "네프" },
+    { key = "LBRS",     speaker = "대군주 웜타라크",   text = "" },
     { key = "DM_E",     speaker = "칼날의 알진",       text = "정화" },
     { key = "DM_N",     speaker = "왕 고르독",         text = "왕" },
     { key = "STRAT_L",  speaker = "발나자르",          text = "나스레짐" },
     { key = "STRAT_U",  speaker = "남작 리븐데어",     text = "리치" },
-    { key = "SCHOLO",   speaker = "암흑스승 간틀링",   text = "어둠" },
+    { key = "SCHOLO",   speaker = "간틀링",           text = "어둠" },
+    { key = "SCHOLO",   speaker = "간들링",           text = "어둠" },
     { key = "BLACKMAW", speaker = "바록스",           text = "" },
     { key = "SHAPERS",  speaker = "나나야",            text = "" },
 }
@@ -157,7 +162,10 @@ local function PrintCurrentLocationInfo()
         tostring(instName), tostring(instanceID), tostring(instanceType), subZone))
 end
 
--- 이벤트 프레임 등록
+-- 상층 경유 여부 임시 기록 변수 (인던 나가면 자동 무효화)
+local isUBRSRun = false
+
+-- 이벤트 프레임 등록 (보안 차단 없는 안전한 이벤트만 사용)
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("CHAT_MSG_CURRENCY")
@@ -176,17 +184,30 @@ frame:SetScript("OnEvent", function(self, event, ...)
         local msg = ...
         if msg and (msg:find("currency:3469") or msg:find("빛바랜 언더마인화")) then
             local instName, instanceType = GetInstanceInfo()
-            if instanceType == "party" then
+            if instanceType == "party" or instanceType == "raid" then
                 local subZone = GetSubZoneText() or ""
                 local dKey = BOSS_SUBZONES[subZone]
+                local amount = tonumber(msg:match("x(%d+)")) or 1
+
                 if dKey then
                     MarkDungeonComplete(dKey)
-                elseif instName and instName:find("검은아귀") then
-                    local amount = tonumber(msg:match("x(%d+)")) or 1
-                    if amount >= 2 then MarkDungeonComplete("BLACKMAW") end
-                elseif instName and instName:find("구체자") then
-                    local amount = tonumber(msg:match("x(%d+)")) or 1
-                    if amount >= 2 then MarkDungeonComplete("SHAPERS") end
+                elseif amount >= 2 and instName then
+                    if instName:find("검은바위 첨탑") then
+                        if subZone == "드라키사스의 둥지" or subZone == "용의 둥지" or instanceType == "raid" or isUBRSRun then
+                            MarkDungeonComplete("UBRS")
+                            isUBRSRun = false
+                        else
+                            MarkDungeonComplete("LBRS")
+                        end
+                    elseif instName:find("검은아귀") then
+                        MarkDungeonComplete("BLACKMAW")
+                    elseif instName:find("구체자") then
+                        MarkDungeonComplete("SHAPERS")
+                    elseif instName:find("가라앉은 사원") or instName:find("아탈학카르") then
+                        MarkDungeonComplete("ST")
+                    elseif instName:find("검은바위 나락") then
+                        MarkDungeonComplete("BRD")
+                    end
                 end
             end
         end
@@ -194,7 +215,12 @@ frame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "CHAT_MSG_MONSTER_YELL" or event == "CHAT_MSG_MONSTER_SAY" or event == "CHAT_MSG_MONSTER_EMOTE" then
         local msg, sender = ...
         local _, instanceType = GetInstanceInfo()
-        if instanceType == "party" and msg and sender then
+        if (instanceType == "party" or instanceType == "raid") and msg and sender then
+            -- 렌드 블랙핸드 이벤트 중 네파리우스/렌드 대사가 뜨면 상층 진행으로 기록
+            if sender:find("네파리우스") or sender:find("렌드") then
+                isUBRSRun = true
+            end
+
             for _, rule in ipairs(BOSS_DEATH_YELLS) do
                 if sender:find(rule.speaker) and (rule.text == "" or msg:find(rule.text)) then
                     MarkDungeonComplete(rule.key)
@@ -216,3 +242,4 @@ SlashCmdList["UNDERMINECHECK"] = function(msg)
         PrintUndermineStatus()
     end
 end
+
