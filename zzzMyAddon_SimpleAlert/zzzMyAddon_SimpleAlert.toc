@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: zzzMyAddon - 간단경보 (낙스라마스의 눈)
+## Notes: 스트라솔름에서 낙스라마스의 눈 등 몬스터 외침을 감지해 경보를 울립니다.
+## Author: User
+## Version: 1.0
+## Dependencies: zzzMyAddon
+
+SimpleAlert.lua
