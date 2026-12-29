@@ -5,3 +5,4 @@
 
 zzzFix_EquipmentFlyout.lua
 zzzFix_GamepadInputSequence.lua
+zzzFix_GamepadSoftCursor.lua

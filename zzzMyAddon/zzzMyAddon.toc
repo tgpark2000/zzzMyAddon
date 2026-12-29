@@ -4,7 +4,6 @@
 ## Author: tgpark2000
 ## Version: 2.0.0
 ## X-License: GPL-3.0
-## Dependencies: zzzMyAddon
 ## SavedVariables: zzzMyAddonDB, zzzSavedErrors
 ## SavedVariablesPerCharacter: zzzMyAddonCharDB, zzzMyAddonExtraDB, zzzMyAddonCharDB
 
