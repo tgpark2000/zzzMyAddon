@@ -24,6 +24,11 @@ local MOUNT_ENCHANTS = {
 local GetItemInfoInstantCompat = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 local EquipItemByNameCompat = (C_Item and C_Item.EquipItemByName) or EquipItemByName
 
+-- 그리핀/와이번(비행 경로)이 아닌 순수 탈것 탑승 여부 판별
+local function IsPlayerOnMount()
+	return IsMounted() and not UnitOnTaxi("player")
+end
+
 local function HasMountEnchant(slot, itemLink)
 	local enchTable = MOUNT_ENCHANTS[slot]
 	if not enchTable or not itemLink then return false end
@@ -70,7 +75,6 @@ local function IsQuestWeaponEquipped()
 				if classID == 12 then return true end
 			end
 			-- 2) 퀘스트 시작 아이템 여부 확인
-			local isQuestItem = C_Container and C_Container.GetContainerItemQuestInfo and false
 			local _, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
 			if bindType == 4 then -- LE_ITEM_BIND_QUEST (4)
 				return true
@@ -218,7 +222,7 @@ local function UpdateMountTrinket()
 	if InCombatLockdown() then pendingUpdate = true; return end
 	pendingUpdate = false
 
-	if IsMounted() then
+	if IsPlayerOnMount() then
 		local inDesert = ZONES[GetRealZoneText() or ""] or ZONES[GetSubZoneText() or ""]
 		local hasRose = (GetInventoryItemID("player", 13) == 274648) or (GetInventoryItemID("player", 14) == 274648)
 		for b = 0, 4 do
@@ -244,16 +248,14 @@ local function UpdateMountTrinket()
 						end
 					end
 					if weaponChanged then
-						-- 장신구·신발·장갑은 기존 사막 세트에서 가져오고 무기만 현재 상태로 덮어쓰기 위해
-						-- 먼저 장신구/탑승장비를 착용한 뒤 세트를 새로 저장
 						C_Item.EquipItemByName(274648, 13)
 						C_Timer.After(0.35, function()
-							if InCombatLockdown() or not IsMounted() then return end
+							if InCombatLockdown() or not IsPlayerOnMount() then return end
 							C_Item.EquipItemByName(11122, 14)
 							EquipMountGear()
 						end)
 						C_Timer.After(0.8, function()
-							if not InCombatLockdown() and IsMounted() then
+							if not InCombatLockdown() and IsPlayerOnMount() then
 								SaveSet(SET_DESERT, ICON_DESERT)
 							end
 						end)
@@ -264,7 +266,7 @@ local function UpdateMountTrinket()
 				-- 2. 무기가 동일하면 기존대로 사막 세트를 즉시 장착
 				UseSet(SET_DESERT)
 				C_Timer.After(0.25, function()
-					if InCombatLockdown() or not IsMounted() then return end
+					if InCombatLockdown() or not IsPlayerOnMount() then return end
 					for slot in pairs(MOUNT_ENCHANTS) do
 						local curLink = GetInventoryItemLink("player", slot)
 						if not HasMountEnchant(slot, curLink) then
@@ -275,8 +277,16 @@ local function UpdateMountTrinket()
 				end)
 			else
 				C_Item.EquipItemByName(274648, 13)
-				C_Timer.After(0.35, function() C_Item.EquipItemByName(11122, 14); EquipMountGear() end)
-				C_Timer.After(0.8, function() if not InCombatLockdown() and IsMounted() then SaveSet(SET_DESERT, ICON_DESERT) end end)
+				C_Timer.After(0.35, function()
+					if InCombatLockdown() or not IsPlayerOnMount() then return end
+					C_Item.EquipItemByName(11122, 14)
+					EquipMountGear()
+				end)
+				C_Timer.After(0.8, function()
+					if not InCombatLockdown() and IsPlayerOnMount() then
+						SaveSet(SET_DESERT, ICON_DESERT)
+					end
+				end)
 			end
 		else
 			local targetSlot = (zzzMyAddonCharDB and zzzMyAddonCharDB.mountTrinketSlot == 13) and 13 or 14
@@ -284,7 +294,10 @@ local function UpdateMountTrinket()
 			if roseEquipped then
 				UseSet(SET_NORMAL)
 				C_Timer.After(0.25, function()
-					if not InCombatLockdown() and IsMounted() then C_Item.EquipItemByName(11122, targetSlot); EquipMountGear() end
+					if not InCombatLockdown() and IsPlayerOnMount() then
+						C_Item.EquipItemByName(11122, targetSlot)
+						EquipMountGear()
+					end
 				end)
 			else
 				C_Item.EquipItemByName(11122, targetSlot)
@@ -304,15 +317,17 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+ev:RegisterEvent("PLAYER_CONTROL_LOST")
+ev:RegisterEvent("PLAYER_CONTROL_GAINED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:SetScript("OnEvent", function(_, event, arg1)
-	if event == "ZONE_CHANGED_NEW_AREA" and not IsMounted() then
+	if event == "ZONE_CHANGED_NEW_AREA" and not IsPlayerOnMount() then
 		return
 	end
 	if event == "PLAYER_EQUIPMENT_CHANGED" and arg1 and arg1 <= 19 then
-		if not IsMounted() then BackupNormalSet() end
+		if not IsPlayerOnMount() then BackupNormalSet() end
 		return
 	end
 	if event == "PLAYER_REGEN_ENABLED" and pendingUpdate then
@@ -341,7 +356,7 @@ SlashCmdList["ZZZCARROT"] = function(msg)
 			C_EquipmentSet.ClearIgnoredSlotsForSave()
 		end
 		ns.Print("장비 세트(" .. SET_NORMAL .. ", " .. SET_DESERT .. ")를 초기화했습니다.")
-		if not IsMounted() then BackupNormalSet() end
+		if not IsPlayerOnMount() then BackupNormalSet() end
 		return
 	end
 
@@ -429,3 +444,4 @@ weaponFrame:SetScript("OnEvent", function(self, event, slot)
 		RestoreWeapons()
 	end
 end)
+
