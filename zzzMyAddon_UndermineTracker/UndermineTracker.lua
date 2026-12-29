@@ -74,7 +74,6 @@ local BOSS_SUBZONES = {
     ["명가의 정원"]       = "DM_W",
     ["고르독의 옥좌"]     = "DM_N",
     ["진홍십자군 사령실"] = "STRAT_L",
-    ["십자군 광장"]       = "STRAT_L",
     ["도살장"]           = "STRAT_U",
     ["간틀링의 연구실"]    = "SCHOLO",
     ["소환의 방"]         = "SCHOLO",
