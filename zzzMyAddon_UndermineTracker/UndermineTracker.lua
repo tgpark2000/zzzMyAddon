@@ -27,6 +27,30 @@ local DUNGEON_LABELS = {
     SHAPERS  = "구체자의 정원",
 }
 
+-- 단일 인스턴스 ID 직접 매핑 (SubZone이 비어있는 커스텀 던전 등 완벽 대응)
+local INSTANCE_ID_TO_KEY = {
+    [109]  = "ST",       -- 가라앉은 사원
+    [289]  = "SCHOLO",   -- 스칼로맨스
+    [2974] = "BLACKMAW", -- 검은아귀 요새 (SubZone 없음)
+    [3001] = "SHAPERS",  -- 구체자의 정원
+}
+
+-- ForeverDungeonJournal 영문 던전명 <-> 내부 키 매핑
+local FDJ_TO_KEY = {
+    ["Sunken Temple"]         = "ST",
+    ["Blackrock Depths"]      = "BRD",
+    ["Upper Blackrock Spire"] = "UBRS",
+    ["Lower Blackrock Spire"] = "LBRS",
+    ["Dire Maul: East"]       = "DM_E",
+    ["Dire Maul: North"]      = "DM_N",
+    ["Dire Maul: West"]       = "DM_W",
+    ["Stratholme: Living"]    = "STRAT_L",
+    ["Stratholme: Undead"]    = "STRAT_U",
+    ["Scholomance"]           = "SCHOLO",
+    ["Blackmaw Hold"]         = "BLACKMAW",
+    ["Shaper's Terrace"]      = "SHAPERS",
+}
+
 -- 출력용 그룹 서식 정의 (한 줄 단위)
 local DISPLAY_GROUPS = {
     { items = { { key = "ST", name = "가라앉은 사원" } } },
@@ -49,7 +73,7 @@ local DISPLAY_GROUPS = {
     { items = { { key = "SHAPERS", name = "구체자의 정원" } } },
 }
 
--- 던전별 최종 보스 방(세부 지역명) 매핑
+-- 백업용: 던전별 최종 보스 방(세부 지역명) 매핑
 local BOSS_SUBZONES = {
     ["꿈꾸는 자의 방"]    = "ST",
     ["옥좌"]              = "BRD",
@@ -66,7 +90,7 @@ local BOSS_SUBZONES = {
     ["용화의 기둥"]       = "SHAPERS",
 }
 
--- BOSS_KILL 이벤트용 보스 이름/인카운터 매핑 (비밀 문자열 오류 없음)
+-- 백업용: BOSS_KILL 이벤트용 보스 이름 매핑
 local BOSS_ENCOUNTERS = {
     ["에라니쿠스의 사령"]    = "ST",
     ["제왕 다그란 타우릿산"] = "BRD",
@@ -110,19 +134,71 @@ local function CheckAndResetDB()
 end
 
 -- 완료 처리 및 알림 함수
-local function MarkDungeonComplete(dKey)
+local function MarkDungeonComplete(dKey, killTime)
     if not dKey then return end
     CheckAndResetDB()
     if not UndermineDailyDB.completed[dKey] then
-        UndermineDailyDB.completed[dKey] = time()
+        UndermineDailyDB.completed[dKey] = killTime or time()
         local label = DUNGEON_LABELS[dKey] or dKey
         PrintLocal(string.format("|cff00ff96[언더마인]|r |cff00ff00%s|r 최종 보스 처치 완료 기록됨!", label))
     end
 end
 
+-- ForeverDungeonJournal RunLog 데이터와 동기화 (오늘 오전 10시 이후 막보스/완료 기록 조회)
+local function SyncWithFDJ()
+    local FDJ = _G.ForeverDungeonJournal_NS
+    if not (FDJ and FDJ.RunLog and type(FDJ.RunLog.Runs) == "function") then
+        return
+    end
+
+    CheckAndResetDB()
+    local lastReset = GetLastResetTimestamp()
+    local ok, runs = pcall(FDJ.RunLog.Runs)
+    if not ok or type(runs) ~= "table" then return end
+
+    for _, run in ipairs(runs) do
+        if type(run) == "table" and not run.test and run.dungeon then
+            local dKey = FDJ_TO_KEY[run.dungeon]
+            if dKey and not UndermineDailyDB.completed[dKey] then
+                -- 1) 런 전체가 완료 처리되었고, 마지막 처치 시각이 오늘 리셋 이후인 경우
+                if run.completed and (run.finalKill or run.lastBoss or 0) >= lastReset then
+                    MarkDungeonComplete(dKey, run.finalKill or run.lastBoss)
+                else
+                    -- 2) 스킵 루트 등으로 일부 보스만 잡았더라도 최종 보스(k.f)를 처치한 경우
+                    for _, k in ipairs(run.kills or {}) do
+                        if type(k) == "table" and k.f and (k.t or 0) >= lastReset then
+                            MarkDungeonComplete(dKey, k.t)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- FDJ 실시간 변경 감지 훅 설치
+local fdjHooked = false
+local function HookFDJ()
+    if fdjHooked then return end
+    local FDJ = _G.ForeverDungeonJournal_NS
+    if FDJ and type(hooksecurefunc) == "function" then
+        -- RunLog.lua의 Changed()에서 호출하는 FDJ.RunLogChanged 후킹
+        if type(FDJ.RunLogChanged) == "function" then
+            hooksecurefunc(FDJ, "RunLogChanged", SyncWithFDJ)
+        else
+            -- 아직 FDJ.RunLogChanged가 정의되지 않은 경우를 대비한 래퍼 할당
+            FDJ.RunLogChanged = function()
+                SyncWithFDJ()
+            end
+        end
+        fdjHooked = true
+    end
+end
+
 -- 현황 출력 함수
 local function PrintUndermineStatus()
-    CheckAndResetDB()
+    SyncWithFDJ() -- 출력 직전 최신 FDJ 기록 한 번 더 동기화
     local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(COIN_CURRENCY_ID)
     local curText = info and string.format(" (보유: %d/%d)", info.quantity, info.maxQuantity) or ""
     PrintLocal("|cff00ff96[언더마인 일일 현황]|r" .. curText)
@@ -148,9 +224,10 @@ local function PrintCurrentLocationInfo()
         tostring(instName), tostring(instanceID), tostring(instanceType), subZone))
 end
 
--- 이벤트 프레임 등록 (비밀 문자열 오류가 없는 안전한 이벤트만 사용)
+-- 이벤트 프레임 등록
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("CHAT_MSG_CURRENCY")
 frame:RegisterEvent("BOSS_KILL")
 
@@ -159,7 +236,16 @@ frame:SetScript("OnEvent", function(self, event, ...)
         local addon = ...
         if addon == addonName then
             CheckAndResetDB()
+            HookFDJ()
+            SyncWithFDJ()
+        elseif addon == "ForeverDungeonJournal" then
+            HookFDJ()
+            SyncWithFDJ()
         end
+
+    elseif event == "PLAYER_LOGIN" then
+        HookFDJ()
+        SyncWithFDJ()
 
     elseif event == "BOSS_KILL" then
         local encounterID, encounterName = ...
@@ -170,13 +256,11 @@ frame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "CHAT_MSG_CURRENCY" then
         local msg = ...
         if msg and (msg:find("currency:3469") or msg:find("빛바랜 언더마인화")) then
-            -- 주화 획득 시 현재 위치(인스턴스 및 세부구역) 로그 출력
-            PrintCurrentLocationInfo()
-
-            local _, instanceType = GetInstanceInfo()
+            local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
             if instanceType == "party" or instanceType == "raid" then
                 local subZone = GetSubZoneText() or ""
-                local dKey = BOSS_SUBZONES[subZone]
+                -- 1) 세부 구역명 매칭 -> 2) 단일 인스턴스 ID 매칭 순으로 백업 처리
+                local dKey = BOSS_SUBZONES[subZone] or INSTANCE_ID_TO_KEY[instanceID]
                 if dKey then
                     MarkDungeonComplete(dKey)
                 end

@@ -2,9 +2,11 @@
 ## Title: zzzMyAddon - Undermine Tracker
 ## Notes: 언더마인 주화 일일 획득 현황 추적
 ## Dependencies: zzzMyAddon
+## OptionalDeps: ForeverDungeonJournal
 ## Author: tgpark2000
 ## Version: 2.0.0
 ## X-License: GPL-3.0
 ## SavedVariablesPerCharacter: UndermineDailyDB
+
 
 UndermineTracker.lua

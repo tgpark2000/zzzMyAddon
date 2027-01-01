@@ -6,4 +6,4 @@
 ## Version: 2.0.0
 ## X-License: GPL-3.0
 
-MountTrinket.lua
+MountGear.lua
