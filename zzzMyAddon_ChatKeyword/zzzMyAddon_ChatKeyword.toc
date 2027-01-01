@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: ChatKeyword
+## Notes: Chat Keyword Alerts
+## Dependencies: zzzMyAddon
+
+ChatKeyword.lua

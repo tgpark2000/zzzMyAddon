@@ -1,5 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS
+
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[GamePadUI]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[GamePadUI]|r " .. msg)
+    end
+end
+
 local function IsSecret(val)
     return issecretvalue and issecretvalue(val)
 end
@@ -358,7 +367,7 @@ local function ApplyPadSetting(enable, doReload)
                 end
             else
                 local modeText = enable and "패드 모드(true/on)" or "키보드 모드(false/off)"
-                ns.Print("[" .. fullName .. "] 캐릭터 설정이 이미 " .. modeText .. "입니다.")
+                PrintLocal("[" .. fullName .. "] 캐릭터 설정이 이미 " .. modeText .. "입니다.")
             end
         end
     end
@@ -381,7 +390,7 @@ local function pad(msg)
             end
         end
     else
-        print("|cffffcc00[zzzMyAddon]|r 사용법: /pad (모드 전환) 또는 /pad true(on) / /pad false(off)")
+        PrintLocal("|cffffcc00[zzzMyAddon]|r 사용법: /pad (모드 전환) 또는 /pad true(on) / /pad false(off)")
     end
 end
 

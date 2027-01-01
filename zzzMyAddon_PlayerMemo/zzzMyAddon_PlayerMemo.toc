@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: Player Memo
+## Notes: Player Memo
+## Dependencies: zzzMyAddon
+
+PlayerMemo.lua

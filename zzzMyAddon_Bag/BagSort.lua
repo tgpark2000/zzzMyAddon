@@ -1,6 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[가방정리]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[가방정리]|r " .. msg)
+    end
+end
+
 local DEFAULT_THRESHOLD, isAutoSorting, needsBagSort = 10, false, true
 
 -- 캐릭터별 DB 반환 및 기존 계정 공용 설정 자동 마이그레이션
@@ -66,32 +74,32 @@ SlashCmdList["MYSORTBAGS"] = function(rawArg)
     local arg = strtrim(rawArg or ""):lower()
     local ratio, freeCnt, totalCnt = GetNormalBagStats()
     if arg == "" then
-        if RunBagSort() then ns.Print("가방을 정리했습니다.") end
+        if RunBagSort() then PrintLocal("가방을 정리했습니다.") end
         return
     end
     if arg == "상태" or arg == "확인" or arg == "status" then
         local th = GetSortThreshold()
-        ns.Print(th < 0 and string.format("자동 정리: |cffff5555꺼짐|r (빈 칸 %d/%d)", freeCnt, totalCnt)
+        PrintLocal(th < 0 and string.format("자동 정리: |cffff5555꺼짐|r (빈 칸 %d/%d)", freeCnt, totalCnt)
             or string.format("자동 정리 기준: |cffffcc00%d%% 이하|r (빈 칸 %d/%d, %.1f%%)", th, freeCnt, totalCnt, ratio))
         return
     elseif arg == "끄기" or arg == "off" then
         if GetSortThreshold() >= 0 then db.lastBagSortThreshold = GetSortThreshold() end
         db.bagSortThreshold = -1
-        ns.Print("자동 가방 정리가 |cffff5555비활성화|r되었습니다.")
+        PrintLocal("자동 가방 정리가 |cffff5555비활성화|r되었습니다.")
         return
     elseif arg == "켜기" or arg == "on" then
         db.bagSortThreshold = db.lastBagSortThreshold or DEFAULT_THRESHOLD
         needsBagSort = true
-        ns.Print(string.format("자동 가방 정리가 |cff00ff00활성화|r되었습니다. (%d%% 이하)", db.bagSortThreshold))
+        PrintLocal(string.format("자동 가방 정리가 |cff00ff00활성화|r되었습니다. (%d%% 이하)", db.bagSortThreshold))
         return
     end
     local pct = tonumber((arg:gsub("%%", "")))
     if pct and pct >= 0 and pct <= 100 then
         local v = math.floor(pct)
         db.bagSortThreshold, db.lastBagSortThreshold, needsBagSort = v, v, true
-        ns.Print(string.format("자동 정리 기준: |cffffcc00%d%% 이하|r", v))
+        PrintLocal(string.format("자동 정리 기준: |cffffcc00%d%% 이하|r", v))
     else
-        ns.Print("사용법: /가방정리 [0~100 | 켜기 | 끄기 | 상태]")
+        PrintLocal("사용법: /가방정리 [0~100 | 켜기 | 끄기 | 상태]")
     end
 end
 

@@ -1,6 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[MapPin]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[MapPin]|r " .. msg)
+    end
+end
+
 -- =========================================================================
 -- 1. 상태 변수 및 설정값
 -- =========================================================================
@@ -55,13 +63,13 @@ local function ParseWaypointArgs(text)
     if zoneInput ~= "" then
         mapID, zoneName = FindMapIDByName(zoneInput)
         if not mapID then
-            ns.Print(string.format("|cffff5555'%s' 지역을 찾을 수 없습니다.|r", zoneInput))
+            PrintLocal(string.format("|cffff5555'%s' 지역을 찾을 수 없습니다.|r", zoneInput))
             return false
         end
     else
         mapID = C_Map.GetBestMapForUnit("player")
         if not mapID then
-            ns.Print("|cffff5555현재 지역의 지도 정보를 불러올 수 없습니다.|r")
+            PrintLocal("|cffff5555현재 지역의 지도 정보를 불러올 수 없습니다.|r")
             return false
         end
         local info = C_Map.GetMapInfo(mapID)
@@ -97,13 +105,13 @@ local function AdvanceQueue(isSkipped)
         local nextWp = waypointQueue[1]
         SetActivePin(nextWp)
         local actionText = isSkipped and "경유지를 건너뛰었습니다." or string.format("목적지%s에 도착했습니다!", noteTag)
-        ns.Print(string.format("%s 다음 핀: %s (|cffffcc00%.1f, %.1f|r)%s [남은 경유지: %d개]", actionText, nextWp.zoneName, nextWp.x, nextWp.y, FormatNoteSuffix(nextWp), #waypointQueue))
+        PrintLocal(string.format("%s 다음 핀: %s (|cffffcc00%.1f, %.1f|r)%s [남은 경유지: %d개]", actionText, nextWp.zoneName, nextWp.x, nextWp.y, FormatNoteSuffix(nextWp), #waypointQueue))
     else
         if C_Map.HasUserWaypoint() then
             C_Map.ClearUserWaypoint()
         end
         local endText = isSkipped and "남은 경유지가 없어 핀을 삭제했습니다." or string.format("최종 목적지%s에 도착하여 핀을 삭제했습니다!", noteTag)
-        ns.Print(endText)
+        PrintLocal(endText)
     end
 end
 
@@ -187,9 +195,9 @@ local function ShowWaypointPasteUI()
             end
 
             if count > 0 then
-                ns.Print(string.format("총 %d개의 경유지가 대기열에 등록되었습니다. (현재 대기열: %d개)", count, #waypointQueue))
+                PrintLocal(string.format("총 %d개의 경유지가 대기열에 등록되었습니다. (현재 대기열: %d개)", count, #waypointQueue))
             else
-                ns.Print("|cffff9900유효한 좌표 형식을 찾지 못했습니다.|r")
+                PrintLocal("|cffff9900유효한 좌표 형식을 찾지 못했습니다.|r")
             end
 
             eb:SetText("")
@@ -226,9 +234,9 @@ SlashCmdList["ZZZPIN"] = function(msg)
         wipe(waypointQueue)
         if C_Map.HasUserWaypoint() then
             C_Map.ClearUserWaypoint()
-            ns.Print("지도 핀과 대기열을 모두 초기화했습니다.")
+            PrintLocal("지도 핀과 대기열을 모두 초기화했습니다.")
         else
-            ns.Print("|cffff9900현재 찍혀 있는 핀이 없습니다.|r")
+            PrintLocal("|cffff9900현재 찍혀 있는 핀이 없습니다.|r")
         end
         return
     end
@@ -242,11 +250,11 @@ SlashCmdList["ZZZPIN"] = function(msg)
     -- 2. 단독 입력 시 목록 출력 (/좌표)
     if msg == "" then
         if #waypointQueue == 0 then
-            ns.Print("|cffff9900등록된 경유지가 없습니다.|r")
+            PrintLocal("|cffff9900등록된 경유지가 없습니다.|r")
         else
-            ns.Print("경유지 목록 (" .. #waypointQueue .. "개):")
+            PrintLocal("경유지 목록 (" .. #waypointQueue .. "개):")
             for i, w in ipairs(waypointQueue) do
-                print(string.format(" %d. %s (%.1f, %.1f)%s", i, w.zoneName, w.x, w.y, FormatNoteSuffix(w)))
+                PrintLocal(string.format(" %d. %s (%.1f, %.1f)%s", i, w.zoneName, w.x, w.y, FormatNoteSuffix(w)))
             end
         end
         return
@@ -255,7 +263,7 @@ SlashCmdList["ZZZPIN"] = function(msg)
     -- 3. 현재 경유지 건너뛰기 (/좌표 다음)
     if msg == "다음" or msg == "스킵" or msg == "next" or msg == "skip" then
         if #waypointQueue > 0 then AdvanceQueue(true)
-        else ns.Print("|cffff9900대기 중인 다음 경유지가 없습니다.|r") end
+        else PrintLocal("|cffff9900대기 중인 다음 경유지가 없습니다.|r") end
         return
     end
 
@@ -267,7 +275,7 @@ SlashCmdList["ZZZPIN"] = function(msg)
         waypointQueue = { item }
         zzzMyAddonCharDB.waypoints = waypointQueue
         SetActivePin(item)
-        ns.Print(string.format("%s (%.1f, %.1f)%s 새 핀 설정", item.zoneName, item.x, item.y, FormatNoteSuffix(item)))
+        PrintLocal(string.format("%s (%.1f, %.1f)%s 새 핀 설정", item.zoneName, item.x, item.y, FormatNoteSuffix(item)))
         return
     end
 
@@ -275,15 +283,15 @@ SlashCmdList["ZZZPIN"] = function(msg)
     local coordInput = msg:match("^추가%s+(.+)$") or msg:match("^add%s+(.+)$") or msg
     local item = ParseWaypointArgs(coordInput)
     if not item then
-        ns.Print("사용법: /좌표 [지역] X Y [메모] | 새핀 | 다음 | 초기화")
+        PrintLocal("사용법: /좌표 [지역] X Y [메모] | 새핀 | 다음 | 초기화")
         return
     end
 
     waypointQueue[#waypointQueue + 1] = item
     if #waypointQueue == 1 then
         SetActivePin(item)
-        ns.Print(string.format("%s (%.1f, %.1f)%s 핀 설정", item.zoneName, item.x, item.y, FormatNoteSuffix(item)))
+        PrintLocal(string.format("%s (%.1f, %.1f)%s 핀 설정", item.zoneName, item.x, item.y, FormatNoteSuffix(item)))
     else
-        ns.Print(string.format("%s (%.1f, %.1f)%s 대기열 등록 (#%d)", item.zoneName, item.x, item.y, FormatNoteSuffix(item), #waypointQueue))
+        PrintLocal(string.format("%s (%.1f, %.1f)%s 대기열 등록 (#%d)", item.zoneName, item.x, item.y, FormatNoteSuffix(item), #waypointQueue))
     end
 end

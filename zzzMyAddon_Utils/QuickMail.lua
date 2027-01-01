@@ -1,6 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[QuickMail]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[QuickMail]|r " .. msg)
+    end
+end
+
 local function GetFactionList()
     local faction = UnitFactionGroup("player") or "Neutral"
     zzzMyAddonDB = zzzMyAddonDB or {}
@@ -29,16 +37,16 @@ SlashCmdList["ZZZMAIL"] = function(raw)
     local list = GetFactionList()
     local cmd, val = strtrim(raw or ""):match("^(%S+)%s*(.-)$")
     if cmd == "등록" and val ~= "" then
-        for _, v in ipairs(list) do if v == val then ns.Print("이미 등록됨: " .. val); return end end
+        for _, v in ipairs(list) do if v == val then PrintLocal("이미 등록됨: " .. val); return end end
         table.insert(list, val)
-        ns.Print("등록됨: " .. val)
+        PrintLocal("등록됨: " .. val)
     elseif cmd == "삭제" and val ~= "" then
         for i = #list, 1, -1 do
-            if list[i] == val or i == tonumber(val) then ns.Print("삭제됨: " .. table.remove(list, i)) end
+            if list[i] == val or i == tonumber(val) then PrintLocal("삭제됨: " .. table.remove(list, i)) end
         end
     else
-        ns.Print("현재 진영 우편 목록 (/우편 등록 이름 성 | /우편 삭제 이름(번호))")
-        for i, v in ipairs(list) do print(i .. ". " .. v) end
+        PrintLocal("현재 진영 우편 목록 (/우편 등록 이름 성 | /우편 삭제 이름(번호))")
+        for i, v in ipairs(list) do PrintLocal(i .. ". " .. v) end
     end
 end
 

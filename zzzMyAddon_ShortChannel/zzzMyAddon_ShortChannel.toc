@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: zzzMyAddon: ShortChannel
+## Notes: Shorten Channel Names
+## Dependencies: zzzMyAddon
+
+ShortChannel.lua

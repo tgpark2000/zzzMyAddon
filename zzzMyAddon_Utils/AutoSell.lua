@@ -1,6 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[AutoSell]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[AutoSell]|r " .. msg)
+    end
+end
+
 local function FormatMoney(copper)
     copper = math.floor(math.abs(copper or 0))
     if C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
@@ -56,7 +64,7 @@ merchantFrame:SetScript("OnEvent", function()
                 RepairAllItems()
                 repairedAmount = repairCost
             else
-                print("|cffff5555[zzzMyAddon]|r 골드가 부족하여 장비를 수리하지 못했습니다. (필요: " .. FormatMoney(repairCost) .. ")")
+                PrintLocal("|cffff5555[zzzMyAddon]|r 골드가 부족하여 장비를 수리하지 못했습니다. (필요: " .. FormatMoney(repairCost) .. ")")
             end
         end
 
@@ -71,17 +79,16 @@ merchantFrame:SetScript("OnEvent", function()
             local sellProfit = GetMoney() - moneyBeforeSell
             if sellProfit < 0 then sellProfit = 0 end
 
-            local printFn = ns.Print or print
             if sellProfit > 0 and repairedAmount > 0 then
                 local net = sellProfit - repairedAmount
                 local netText = (net >= 0)
                     and ("|cff00ff00+" .. FormatMoney(net) .. "|r")
                     or ("|cffff5555-" .. FormatMoney(-net) .. "|r")
-                printFn("잡템 판매: " .. FormatMoney(sellProfit) .. " / 수리비: " .. FormatMoney(repairedAmount) .. " (순수익: " .. netText .. ")")
+                PrintLocal("잡템 판매: " .. FormatMoney(sellProfit) .. " / 수리비: " .. FormatMoney(repairedAmount) .. " (순수익: " .. netText .. ")")
             elseif sellProfit > 0 then
-                printFn("잡템 일괄 판매 수익: " .. FormatMoney(sellProfit))
+                PrintLocal("잡템 일괄 판매 수익: " .. FormatMoney(sellProfit))
             elseif repairedAmount > 0 then
-                printFn("장비 자동 수리 비용: " .. FormatMoney(repairedAmount))
+                PrintLocal("장비 자동 수리 비용: " .. FormatMoney(repairedAmount))
             end
         end)
     end)

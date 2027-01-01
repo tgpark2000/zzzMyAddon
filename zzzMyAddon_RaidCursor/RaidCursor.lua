@@ -1,6 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS or {}
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[레이드 커서]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[레이드 커서]|r " .. msg)
+    end
+end
+
 local KEYS = {
 	UP = { "NUMPAD8", "UP" },
 	DOWN = { "NUMPAD2", "DOWN" },
@@ -8,7 +16,7 @@ local KEYS = {
 	RIGHT = { "NUMPAD6", "RIGHT" },
 }
 local BORDER_SIZE = 3
-local BORDER_COLOR = { 1.0, 0.85, 0.1, 1.0 }
+local BORDER_COLOR = { 1.0, 0.1, 0.1, 1.0 }
 
 -- 패드 모드 활성화 여부 판별
 local function IsPadModeOn()
@@ -283,7 +291,7 @@ end
 SLASH_ZZZRAIDCURSOR1 = "/rcupdate"
 SlashCmdList["ZZZRAIDCURSOR"] = function()
 	RebuildRaidCursor()
-	print("|cffffd700[zzzRaidCursor]|r 패드모드: " .. tostring(IsPadModeOn()) .. " / 파티여부: " .. tostring(IsInGroup()) .. " / 프레임: " .. #activeFrames .. "개")
+	PrintLocal("|cffffd700[zzzRaidCursor]|r 패드모드: " .. tostring(IsPadModeOn()) .. " / 파티여부: " .. tostring(IsInGroup()) .. " / 프레임: " .. #activeFrames .. "개")
 end
 
 

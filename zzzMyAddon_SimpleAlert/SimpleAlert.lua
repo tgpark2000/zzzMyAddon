@@ -1,6 +1,14 @@
 local ADDON_NAME = ...
 local ns = zzzMyAddonNS
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[SimpleAlert]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[SimpleAlert]|r " .. msg)
+    end
+end
+
 local ALERT_COOLDOWN = 8 -- 연속 외침 도배 방지 쿨타임 (초)
 local isWatching = false
 local lastAlertTime = 0
@@ -15,7 +23,7 @@ local ALERT_RULES = {
         message = "몬스터 외침 감지 (주변 확인)",
         -- subZones가 비어 있으면 스트라솔름 전체에서 작동하고, 세부구역명을 넣으면 해당 구역에 있을 때만 경보가 울립니다.
         -- 예시: subZones = { "공포의 거리", "왕자의 길", "축제의 거리", "시장 광장", "십자군 광장" },
-        subZones = { "왕의 광장", "상가" },
+        subZones = { "왕의 광장", "상가", '투쟁의 거리' },
     },
 }
 
@@ -32,11 +40,7 @@ local function TriggerSimpleAlert(title, fallbackText, rawSecretMsg)
         title or "주의!",
         fallbackText or "몬스터 외침 감지 (주변 확인)"
     )
-    if ns and ns.Print then
-        ns.Print(chatAlert)
-    else
-        print("|cff00ff96[zzzMyAddon]|r " .. chatAlert)
-    end
+    PrintLocal("|cff00ff96[zzzMyAddon]|r " .. chatAlert)
 
     -- 2. 화면 중앙 경보창(RaidWarningFrame)에는 몬스터 외침 원문(rawSecretMsg)을 가공 없이 그대로 전달
     if RaidWarningFrame then

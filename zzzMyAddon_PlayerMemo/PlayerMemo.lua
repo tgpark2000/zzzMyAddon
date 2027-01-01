@@ -9,7 +9,11 @@ local function GetMemoDB()
 end
 
 local function PrintLocal(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[메모]|r " .. msg)
+    if ns then
+        ns.Print("|cffffd100[메모]|r " .. msg, true)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[메모]|r " .. msg)
+    end
 end
 
 local function CleanAuthorName(raw)
@@ -20,25 +24,6 @@ local function CleanAuthorName(raw)
     return namePart:match("^%s*(.-)%s*$")
 end
 
--- =========================================================================
--- 채널 전용 차단 필터 (1.공개, 2.거래, 3.수비, 사설 파티찾기 채널만 숨김)
--- 일반/외치기/파티/공격대/길드/귓속말은 정상 표시
--- =========================================================================
-local function ChannelOnlyFilter(self, event, msg, author, ...)
-    if type(author) ~= "string" then return false end
-    if issecretvalue and issecretvalue(author) then return false end
-    if canaccessvalue and not canaccessvalue(author) then return false end
-
-    local who = CleanAuthorName(author)
-    local info = who and GetMemoDB()[who]
-    if info and info.chanBlocked then
-        return true -- true 반환 시 해당 채널 메시지만 화면에서 숨김
-    end
-    return false
-end
-
-ChatFrame_AddMessageEventFilter("CHAT_MSG_CHANNEL", ChannelOnlyFilter)
-
 -- 평가 타입별 아이콘 반환
 local function GetTypeIcon(memoType)
     if memoType == "good" then
@@ -48,6 +33,25 @@ local function GetTypeIcon(memoType)
     else
         return "|TInterface\\RaidFrame\\ReadyCheck-Waiting:14|t" -- 노란 물음표
     end
+end
+
+-- =========================================================================
+-- 채널 전용 차단 판별 (ShortChannel.lua의 AddMessage에서 호출)
+-- =========================================================================
+function ns.IsChannelBlockedLine(line)
+    if type(line) ~= "string" then return false end
+    if issecretvalue and issecretvalue(line) then return false end
+    if canaccessvalue and not canaccessvalue(line) then return false end
+
+    -- 공개/거래/수비/사설 채널(|Hchannel:channel:...|h) 메시지일 때만 검사
+    if not line:find("|Hchannel:channel:%d+|h") then
+        return false
+    end
+
+    local rawPlayer = line:match("|Hplayer:([^:|]+)")
+    local who = CleanAuthorName(rawPlayer)
+    local info = who and GetMemoDB()[who]
+    return (info and info.chanBlocked == true) or false
 end
 
 function ns.AppendMemoTag(line)
@@ -66,14 +70,18 @@ function ns.AppendMemoTag(line)
     return line .. " " .. tag
 end
 
+-- =========================================================================
+-- 귓속말 메모 알림 (비밀 문자열 방어 + C_Timer.After(0)으로 1프레임 분리)
+-- =========================================================================
 local lastWhisperNotify = {}
 local WHISPER_COOLDOWN = 300 -- 5분 (300초)
 
 local whisperFrame = CreateFrame("Frame")
 whisperFrame:RegisterEvent("CHAT_MSG_WHISPER")
 whisperFrame:SetScript("OnEvent", function(_, _, _, author)
-    if issecretvalue and issecretvalue(author) then return end
     if type(author) ~= "string" then return end
+    if issecretvalue and issecretvalue(author) then return end
+    if canaccessvalue and not canaccessvalue(author) then return end
 
     local who = CleanAuthorName(author)
     local d = who and GetMemoDB()[who]
@@ -87,9 +95,11 @@ whisperFrame:SetScript("OnEvent", function(_, _, _, author)
     end
     lastWhisperNotify[who] = now
 
-    local icon = GetTypeIcon(d.type)
-    local link = "|Haddon:zzzMyAddonMemo:" .. who .. "|h|cff66ccff[ " .. who .. " ]|r|h"
-    PrintLocal(string.format("%s %s님의 메모가 존재합니다", icon, link))
+    C_Timer.After(0, function()
+        local icon = GetTypeIcon(d.type)
+        local link = "|Haddon:zzzMyAddonMemo:" .. who .. "|h|cff66ccff[ " .. who .. " ]|r|h"
+        PrintLocal(string.format("%s %s님의 메모가 존재합니다", icon, link))
+    end)
 end)
 
 -- =========================================================================
@@ -193,10 +203,16 @@ groupWatchFrame:SetScript("OnEvent", function(_, event)
     end
 end)
 
--- 아이콘 클릭(내용 조회) 처리
-EventRegistry:RegisterCallback("SetItemRef", function(_, link)
-    local prefix, addonName, arg1, arg2 = strsplit(":", tostring(link), 4)
-    if prefix ~= "addon" or addonName ~= "zzzMyAddonMemo" then return end
+-- =========================================================================
+-- 아이콘 클릭(내용 조회) 처리 (hooksecurefunc + 비밀 문자열 방어)
+-- =========================================================================
+hooksecurefunc("SetItemRef", function(link)
+    if type(link) ~= "string" then return end
+    if issecretvalue and issecretvalue(link) then return end
+    if canaccessvalue and not canaccessvalue(link) then return end
+
+    local prefix, mAddonName, arg1, arg2 = strsplit(":", link, 4)
+    if prefix ~= "addon" or mAddonName ~= "zzzMyAddonMemo" then return end
     local who = (arg1 == "delete" and arg2) or arg1
     if who and who ~= "" then OpenMemoEditor(who) end
 end)
@@ -464,3 +480,4 @@ SlashCmdList["ZZZMYADDONMEMO"] = function(input)
 
     OpenMemoEditor(input)
 end
+

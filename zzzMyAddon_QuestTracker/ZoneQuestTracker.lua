@@ -1,7 +1,13 @@
 local addonName = ...
--- 파일 최상단 (기존 2번째 줄 수정)
-zzzMyAddonNS = zzzMyAddonNS or {}
-local ns = zzzMyAddonNS
+local ns = zzzMyAddonNS or {}
+
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[퀘스트추적창]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[퀘스트추적창]|r " .. msg)
+    end
+end
 
 -- 기존 CUSTOM_QUEST_DB, EXTRA_INSTANCE_AREA_IDS 정의 위치에 대체
 local CUSTOM_QUEST_DB = ns.CUSTOM_QUEST_DB or {}
@@ -96,7 +102,7 @@ local function ResetTrackerPosition()
     end
     f:ClearAllPoints()
     f:SetPoint("TOPRIGHT", Minimap, "BOTTOMRIGHT", 20, -25)
-    print("|cff00ccff[MZT]|r 현재 캐릭터의 추적창 위치가 기본값으로 초기화되었습니다.")
+    PrintLocal("|cff00ccff[MZT]|r 현재 캐릭터의 추적창 위치가 기본값으로 초기화되었습니다.")
 end
 
 -- 필드에서 좌표 반경 내 목표를 띄울 기준 거리 (지도 좌표 0~100 기준, 12 = 12% 반경)
@@ -202,10 +208,10 @@ local function GetTitleButton(index)
                     end
                     if QuestLogPushQuest then
                         QuestLogPushQuest()
-                        print(string.format("|cff00ccff[MZT]|r [%s] 퀘스트를 파티에 공유했습니다.", self.questTitle or ""))
+                        PrintLocal(string.format("|cff00ccff[MZT]|r [%s] 퀘스트를 파티에 공유했습니다.", self.questTitle or ""))
                     end
                 else
-                    print("|cffff9900[MZT]|r 파티 또는 공격대에 속해 있을 때만 퀘스트를 공유할 수 있습니다.")
+                    PrintLocal("|cffff9900[MZT]|r 파티 또는 공격대에 속해 있을 때만 퀘스트를 공유할 수 있습니다.")
                 end
             elseif activeEdit and IsShiftKeyDown() then
                 local qLevel = self.questLevel or UnitLevel("player")
@@ -681,7 +687,7 @@ local function UpdateTracker(debugMode)
         ZoneDB = QuestieLoader:ImportModule("ZoneDB")
     end
     if not QuestieDB or not ZoneDB then
-        if debugMode then print("|cffff0000[MZT] QuestieDB 또는 ZoneDB가 아직 로드되지 않았습니다.|r") end
+        if debugMode then PrintLocal("|cffff0000[MZT] QuestieDB 또는 ZoneDB가 아직 로드되지 않았습니다.|r") end
         return
     end
 
@@ -726,7 +732,7 @@ local function UpdateTracker(debugMode)
     end
 
     if not currentZoneID and not next(validZoneSet) then
-        if debugMode then print("|cffff0000[MZT] 현재 지역의 ZoneID를 찾지 못했습니다. uiMapID:|r", tostring(uiMapID)) end
+        if debugMode then PrintLocal("|cffff0000[MZT] 현재 지역의 ZoneID를 찾지 못했습니다. uiMapID:|r", tostring(uiMapID)) end
         return
     end
 
@@ -994,15 +1000,15 @@ SlashCmdList["MYZONETRACKER"] = function(msg)
     local qid = tonumber(arg)
     if qid then
         if not QuestieDB then
-            print("|cffff3333[MZT]|r QuestieDB가 로드되지 않았습니다.")
+            PrintLocal("|cffff3333[MZT]|r QuestieDB가 로드되지 않았습니다.")
             return
         end
         local q = QuestieDB.GetQuest(qid)
         if not q then
-            print(string.format("|cffff3333[MZT]|r 퀘스트 ID %d를 DB에서 찾을 수 없습니다.", qid))
+            PrintLocal(string.format("|cffff3333[MZT]|r 퀘스트 ID %d를 DB에서 찾을 수 없습니다.", qid))
             return
         end
-        print(string.format("|cff00ccff[MZT DB 조회]|r [%d] %s (zoneOrSort: %s | 커스텀DB등록: %s)",
+        PrintLocal(string.format("|cff00ccff[MZT DB 조회]|r [%d] %s (zoneOrSort: %s | 커스텀DB등록: %s)",
             qid, tostring(q.name), tostring(q.zoneOrSort), CUSTOM_QUEST_DB[qid] and "예" or "아니오"))
         local objs = QuestieDB.QueryQuestSingle and QuestieDB.QueryQuestSingle(qid, "objectives")
         if type(objs) == "table" then
@@ -1035,7 +1041,7 @@ SlashCmdList["MYZONETRACKER"] = function(msg)
                         local sp = v.spawns or v[2]
                         if type(sp) == "table" then for k in pairs(sp) do table.insert(zones, tostring(k)) end end
                     end
-                    print(string.format("  - 목표타입 %d | ID: %s | 스폰구역: [%s]", t, tostring(id), table.concat(zones, ", ")))
+                    PrintLocal(string.format("  - 목표타입 %d | ID: %s | 스폰구역: [%s]", t, tostring(id), table.concat(zones, ", ")))
                 end
             end
         end
@@ -1046,7 +1052,7 @@ SlashCmdList["MYZONETRACKER"] = function(msg)
     local inInst, instType = IsInInstance()
     local instName, _, _, _, _, _, _, instID = GetInstanceInfo()
     local uiMapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-    print(string.format("|cff00ccff[MZT 현재위치]|r 지역:%s / 세부:%s / 인던:%s(%s, instID:%s) / MapID:%s",
+    PrintLocal(string.format("|cff00ccff[MZT 현재위치]|r 지역:%s / 세부:%s / 인던:%s(%s, instID:%s) / MapID:%s",
         tostring(GetRealZoneText()), tostring(GetSubZoneText()), tostring(inInst), tostring(instType), tostring(instID), tostring(uiMapID)))
 
     local num = C_QuestLog.GetNumQuestLogEntries() or 0
@@ -1057,7 +1063,7 @@ SlashCmdList["MYZONETRACKER"] = function(msg)
             local zSort = q and q.zoneOrSort or "?"
             local comp = C_QuestLog.IsComplete(info.questID) and "완료" or "진행"
             local customMark = CUSTOM_QUEST_DB[info.questID] and " [커스텀DB]" or ""
-            print(string.format("  [%d] %s (%s, zoneOrSort:%s)%s", info.questID, tostring(info.title), comp, tostring(zSort), customMark))
+            PrintLocal(string.format("  [%d] %s (%s, zoneOrSort:%s)%s", info.questID, tostring(info.title), comp, tostring(zSort), customMark))
         end
     end
 end

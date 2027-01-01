@@ -1,6 +1,14 @@
 local addonName = ...
 local ns = zzzMyAddonNS
 
+local function PrintLocal(msg)
+    if ns then
+        ns.Print("|cffffd100[키워드]|r " .. msg)
+    else
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd100[키워드]|r " .. msg)
+    end
+end
+
 -- =========================================================================
 -- 채팅 키워드 감지 (제외 키워드 + 도배 방지 가변 쿨타임 + 인던 시 이벤트 완전 해제)
 -- =========================================================================
@@ -141,7 +149,7 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
 
     -- 3. 도배 방지 체크
     local cd = tonumber(zzzMyAddon_ChatCooldown) or DEFAULT_COOLDOWN
-    local who = sender and Ambiguate(sender, "short") or "알수없음"
+    local who = (sender and sender:gsub("%-.*$", "")) or "알수없음"
     local t = GetTime()
     if cd > 0 and recentAlertHistory[who] and (t - recentAlertHistory[who]) < cd then
         recentAlertHistory[who] = t
@@ -168,18 +176,19 @@ chatAlertFrame:SetScript("OnEvent", function(self, event, arg1, arg2, _, _, _, _
         channelTag = "[외치기] "
     end
 
-    -- 5. 알림 실행
-    PlaySound(8959, "Master")
+    -- 5. 알림 실행 (1프레임 분리로 채팅 이벤트 컨텍스트 오염 차단)
+    C_Timer.After(0, function()
+        PlaySound(8959, "Master")
 
-    local warningText = "|cff00ff00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. who .. "] " .. msg
-    local warningColor = ChatTypeInfo["RAID_WARNING"] or { r = 1.0, g = 0.28, b = 0.04 }
-    
-    -- 전투 중 중앙 경고창 호출 시 간헐적 UI 오염 방지
-    if not InCombatLockdown() and RaidWarningFrame then
-        RaidNotice_AddMessage(RaidWarningFrame, warningText, warningColor)
-    end
+        local warningText = "|cff00ff00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. who .. "] " .. msg
+        local warningColor = ChatTypeInfo["RAID_WARNING"] or { r = 1.0, g = 0.28, b = 0.04 }
 
-    print("|cffffcc00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. who .. "]: " .. msg)
+        if not InCombatLockdown() and RaidWarningFrame then
+            RaidNotice_AddMessage(RaidWarningFrame, warningText, warningColor)
+        end
+
+        PrintLocal("|cffffcc00[키워드: " .. matchedKeyword .. "]|r " .. channelTag .. "[" .. who .. "]: " .. msg)
+    end)
 end)
 
 -- =========================================================================
@@ -193,7 +202,7 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
     if type(zzzMyAddon_IgnoredUsers) ~= "table" then zzzMyAddon_IgnoredUsers = {} end
     -- 전투 중 명령어 실행 차단 (패드 입력 먹통 및 보안 오류 방지)
     if InCombatLockdown() then
-        ns.Print("|cffff5555전투 중에는 키워드 설정 명령어를 사용할 수 없습니다.|r")
+        PrintLocal("|cffff5555전투 중에는 키워드 설정 명령어를 사용할 수 없습니다.|r")
         return
     end
 
@@ -207,93 +216,93 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
 
     if cmd == "추가" or cmd == "등록" or cmd == "add" then
         if arg == "" then
-            print("|cffff5555[zzzMyAddon]|r 추가할 키워드를 입력해 주세요. (예: /키워드 추가 폐광)")
+            PrintLocal("|cffff5555[zzzMyAddon]|r 추가할 키워드를 입력해 주세요. (예: /키워드 추가 폐광)")
             return
         end
         for _, v in ipairs(zzzMyAddon_ChatKeywords) do
             if v:lower() == arg:lower() then
-                print("|cffffcc00[zzzMyAddon]|r 이미 등록된 키워드입니다: |cff00ff00" .. v .. "|r")
+                PrintLocal("|cffffcc00[zzzMyAddon]|r 이미 등록된 키워드입니다: |cff00ff00" .. v .. "|r")
                 return
             end
         end
         table.insert(zzzMyAddon_ChatKeywords, arg)
-        ns.Print("키워드 등록 완료: |cffffcc00" .. arg .. "|r")
+        PrintLocal("키워드 등록 완료: |cffffcc00" .. arg .. "|r")
 
     elseif cmd == "삭제" or cmd == "제거" or cmd == "del" or cmd == "remove" then
         if arg == "" then
-            print("|cffff5555[zzzMyAddon]|r 삭제할 키워드 또는 번호를 입력해 주세요. (예: /키워드 삭제 폐광)")
+            PrintLocal("|cffff5555[zzzMyAddon]|r 삭제할 키워드 또는 번호를 입력해 주세요. (예: /키워드 삭제 폐광)")
             return
         end
         local indexToRemove = tonumber(arg)
         if indexToRemove and zzzMyAddon_ChatKeywords[indexToRemove] then
             local removed = table.remove(zzzMyAddon_ChatKeywords, indexToRemove)
-            print("|cffff8800[zzzMyAddon]|r 키워드 삭제 완료: |cffffcc00" .. removed .. "|r")
+            PrintLocal("|cffff8800[zzzMyAddon]|r 키워드 삭제 완료: |cffffcc00" .. removed .. "|r")
             return
         end
         for i, v in ipairs(zzzMyAddon_ChatKeywords) do
             if v:lower() == arg:lower() then
                 table.remove(zzzMyAddon_ChatKeywords, i)
-                print("|cffff8800[zzzMyAddon]|r 키워드 삭제 완료: |cffffcc00" .. v .. "|r")
+                PrintLocal("|cffff8800[zzzMyAddon]|r 키워드 삭제 완료: |cffffcc00" .. v .. "|r")
                 return
             end
         end
-        print("|cffff5555[zzzMyAddon]|r 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
+        PrintLocal("|cffff5555[zzzMyAddon]|r 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
 
     elseif cmd == "제외" or cmd == "제외추가" or cmd == "ignore" then
         if arg == "" then
-            print("|cffff5555[zzzMyAddon]|r 제외할 키워드를 입력해 주세요. (예: /키워드 제외 버스)")
+            PrintLocal("|cffff5555[zzzMyAddon]|r 제외할 키워드를 입력해 주세요. (예: /키워드 제외 버스)")
             return
         end
         for _, v in ipairs(zzzMyAddon_IgnoreKeywords) do
             if v:lower() == arg:lower() then
-                print("|cffffcc00[zzzMyAddon]|r 이미 등록된 제외 키워드입니다: |cffff5555" .. v .. "|r")
+                PrintLocal("|cffffcc00[zzzMyAddon]|r 이미 등록된 제외 키워드입니다: |cffff5555" .. v .. "|r")
                 return
             end
         end
         table.insert(zzzMyAddon_IgnoreKeywords, arg)
-        ns.Print("제외 키워드 등록 완료: |cffff5555" .. arg .. "|r")
+        PrintLocal("제외 키워드 등록 완료: |cffff5555" .. arg .. "|r")
 
     elseif cmd == "무시" or cmd == "ignoreuser" then
         local target = NormalizeUserName(arg)
-        if not target or target == "" then ns.Print("사용법: /키워드 무시 [아이디]"); return end
+        if not target or target == "" then PrintLocal("사용법: /키워드 무시 [아이디]"); return end
         zzzMyAddon_IgnoredUsers[target] = GetServerTime() + USER_IGNORE_DURATION
-        ns.Print("1시간 동안 알림에서 제외됨: |cffff5555" .. target .. "|r")
+        PrintLocal("1시간 동안 알림에서 제외됨: |cffff5555" .. target .. "|r")
 
     elseif cmd == "무시삭제" or cmd == "unignoreuser" then
         local target = NormalizeUserName(arg)
-        if not target or target == "" then ns.Print("아이디를 입력해 주세요."); return end
+        if not target or target == "" then PrintLocal("아이디를 입력해 주세요."); return end
         if zzzMyAddon_IgnoredUsers[target] then
             zzzMyAddon_IgnoredUsers[target] = nil
-            ns.Print("차단 해제: |cff00ff00" .. target .. "|r")
+            PrintLocal("차단 해제: |cff00ff00" .. target .. "|r")
         else
-            ns.Print("|cffff5555무시 목록에서 해당 아이디를 찾을 수 없습니다: " .. target .. "|r")
+            PrintLocal("|cffff5555무시 목록에서 해당 아이디를 찾을 수 없습니다: " .. target .. "|r")
         end
 
     elseif cmd == "제외삭제" or cmd == "제외제거" or cmd == "unignore" then
         if arg == "" then
-            print("|cffff5555[zzzMyAddon]|r 삭제할 제외 키워드 또는 번호를 입력해 주세요. (예: /키워드 제외삭제 버스)")
+            PrintLocal("|cffff5555[zzzMyAddon]|r 삭제할 제외 키워드 또는 번호를 입력해 주세요. (예: /키워드 제외삭제 버스)")
             return
         end
         local indexToRemove = tonumber(arg)
         if indexToRemove and zzzMyAddon_IgnoreKeywords[indexToRemove] then
             local removed = table.remove(zzzMyAddon_IgnoreKeywords, indexToRemove)
-            print("|cffff8800[zzzMyAddon]|r 제외 키워드 삭제 완료: |cffff5555" .. removed .. "|r")
+            PrintLocal("|cffff8800[zzzMyAddon]|r 제외 키워드 삭제 완료: |cffff5555" .. removed .. "|r")
             return
         end
         for i, v in ipairs(zzzMyAddon_IgnoreKeywords) do
             if v:lower() == arg:lower() then
                 table.remove(zzzMyAddon_IgnoreKeywords, i)
-                print("|cffff8800[zzzMyAddon]|r 제외 키워드 삭제 완료: |cffff5555" .. v .. "|r")
+                PrintLocal("|cffff8800[zzzMyAddon]|r 제외 키워드 삭제 완료: |cffff5555" .. v .. "|r")
                 return
             end
         end
-        print("|cffff5555[zzzMyAddon]|r 제외 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
+        PrintLocal("|cffff5555[zzzMyAddon]|r 제외 목록에서 해당 키워드를 찾을 수 없습니다: " .. arg)
 
     elseif cmd == "시간" or cmd == "쿨타임" or cmd == "time" or cmd == "cd" then
         local sec = tonumber(arg)
         if not sec or sec < 0 then
-            print("|cffffcc00[zzzMyAddon]|r 현재 도배 무시 시간은 |cff00ff00" .. zzzMyAddon_ChatCooldown .. "초|r 입니다.")
-            print("  변경 방법: /키워드 시간 [초] (예: /키워드 시간 180, 0 입력 시 중복 무시 끔)")
+            PrintLocal("|cffffcc00[zzzMyAddon]|r 현재 도배 무시 시간은 |cff00ff00" .. zzzMyAddon_ChatCooldown .. "초|r 입니다.")
+            PrintLocal("  변경 방법: /키워드 시간 [초] (예: /키워드 시간 180, 0 입력 시 중복 무시 끔)")
             return
         end
         zzzMyAddon_ChatCooldown = math.floor(sec)
@@ -301,56 +310,56 @@ SlashCmdList["ZZZKEYWORD"] = function(input)
             zzzMyAddonCharDB.ChatCooldown = zzzMyAddon_ChatCooldown
         end
         if zzzMyAddon_ChatCooldown == 0 then
-            print("|cffff8800[zzzMyAddon]|r 중복 메시지 무시 기능이 |cffff5555해제(0초)|r 되었습니다.")
+            PrintLocal("|cffff8800[zzzMyAddon]|r 중복 메시지 무시 기능이 |cffff5555해제(0초)|r 되었습니다.")
         else
-            ns.Print("중복 메시지 무시 시간이 |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r로 변경되었습니다.")
+            PrintLocal("중복 메시지 무시 시간이 |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r로 변경되었습니다.")
         end
 
     elseif cmd == "초기화" or cmd == "clear" then
         wipe(zzzMyAddon_ChatKeywords)
         wipe(zzzMyAddon_IgnoreKeywords)
         wipe(zzzMyAddon_IgnoredUsers)
-        ns.Print("감시·제외 키워드와 무시 유저 목록이 모두 초기화되었습니다.")
+        PrintLocal("감시·제외 키워드와 무시 유저 목록이 모두 초기화되었습니다.")
 
     elseif cmd == "목록" or cmd == "list" or cmd == "" then
-        ns.Print("키워드 설정 (도배 무시 시간: |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r)")
-        print(" |cff00ff00[감시 키워드]|r")
+        PrintLocal("키워드 설정 (도배 무시 시간: |cffffcc00" .. zzzMyAddon_ChatCooldown .. "초|r)")
+        PrintLocal(" |cff00ff00[감시 키워드]|r")
         if #zzzMyAddon_ChatKeywords == 0 then
-            print("   등록된 키워드가 없습니다. (/키워드 추가 단어)")
+            PrintLocal("   등록된 키워드가 없습니다. (/키워드 추가 단어)")
         else
             for i, v in ipairs(zzzMyAddon_ChatKeywords) do
-                print("   " .. i .. ". |cffffcc00" .. v .. "|r")
+                PrintLocal("   " .. i .. ". |cffffcc00" .. v .. "|r")
             end
         end
 
-        print(" |cffff5555[제외 키워드]|r")
+        PrintLocal(" |cffff5555[제외 키워드]|r")
         if #zzzMyAddon_IgnoreKeywords == 0 then
-            print("   등록된 제외 키워드가 없습니다. (/키워드 제외 단어)")
+            PrintLocal("   등록된 제외 키워드가 없습니다. (/키워드 제외 단어)")
         else
             for i, v in ipairs(zzzMyAddon_IgnoreKeywords) do
-                print("   " .. i .. ". |cffff5555" .. v .. "|r")
+                PrintLocal("   " .. i .. ". |cffff5555" .. v .. "|r")
             end
         end
-        print(" |cffff8800[무시 유저 (1시간)]|r")
+        PrintLocal(" |cffff8800[무시 유저 (1시간)]|r")
         local nowSec, hasUser = GetServerTime(), false
         for user, exp in pairs(zzzMyAddon_IgnoredUsers) do
             if exp > nowSec then
                 hasUser = true
-                print(string.format("  - %s (남은 시간: %d분)", user, math.ceil((exp - nowSec) / 60)))
+                PrintLocal(string.format("  - %s (남은 시간: %d분)", user, math.ceil((exp - nowSec) / 60)))
             else zzzMyAddon_IgnoredUsers[user] = nil end
         end
-        if not hasUser then print("  등록된 무시 유저가 없습니다.") end
+        if not hasUser then PrintLocal("  등록된 무시 유저가 없습니다.") end
 
     else
-        ns.Print("키워드 알람 사용법")
-        print("  /키워드 추가 [단어] - 감시할 키워드 등록")
-        print("  /키워드 삭제 [단어/번호] - 감시 키워드 제거")
-        print("  /키워드 제외 [단어] - 무시할 제외 키워드 등록 (예: 버스, 판매)")
-        print("  /키워드 제외삭제 [단어/번호] - 제외 키워드 제거")
-        print("  /키워드 무시 [아이디] - 해당 유저의 키워드 알림 1시간 제외")
-        print("  /키워드 무시삭제 [아이디] - 제외한 유저 알림 다시 허용")
-        print("  /키워드 시간 [초] - 중복 메시지 무시 시간 설정 (기본 60초)")
-        print("  /키워드 목록 - 등록된 감시/제외 키워드 및 설정 확인")
-        print("  /키워드 초기화 - 모든 감시/제외 키워드 삭제")
+        PrintLocal("키워드 알람 사용법")
+        PrintLocal("  /키워드 추가 [단어] - 감시할 키워드 등록")
+        PrintLocal("  /키워드 삭제 [단어/번호] - 감시 키워드 제거")
+        PrintLocal("  /키워드 제외 [단어] - 무시할 제외 키워드 등록 (예: 버스, 판매)")
+        PrintLocal("  /키워드 제외삭제 [단어/번호] - 제외 키워드 제거")
+        PrintLocal("  /키워드 무시 [아이디] - 해당 유저의 키워드 알림 1시간 제외")
+        PrintLocal("  /키워드 무시삭제 [아이디] - 제외한 유저 알림 다시 허용")
+        PrintLocal("  /키워드 시간 [초] - 중복 메시지 무시 시간 설정 (기본 60초)")
+        PrintLocal("  /키워드 목록 - 등록된 감시/제외 키워드 및 설정 확인")
+        PrintLocal("  /키워드 초기화 - 모든 감시/제외 키워드 삭제")
     end
 end
